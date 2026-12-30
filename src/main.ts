@@ -29,6 +29,8 @@ import { specVersions } from "./sim/report/specDocs";
 import { reportFromJson } from "./sim/report/export";
 import { radarDebris } from "./core/radar/debris";
 import { isGenerated } from "./sim/towns/townId";
+import { createTownMap } from "./ui/map/townMap";
+import type { TownMap } from "./ui/map/townMap";
 
 const app = document.getElementById("app")!;
 // The whole sim runs in a worker (Spec 08 v1.11); this thread draws from its mirror. The worker
@@ -101,6 +103,9 @@ const openReport = (report: Report | Promise<Report> = reports!.current()) => {
     })
     .catch((e: Error) => alert(`The report couldn't be built: ${e.message}`));
 };
+/** The town's map (Spec 24, Slice F), and that the camera goes to where the storm starts next. */
+let townMap: TownMap | null = null;
+let elsewhere = false;
 const panel = createPanel(sim, (state) => {
   view.setFollow(state.follow);
   view.setLayers({ arrows: state.arrows, funnel: state.funnel, tracers: state.tracers, debris: state.debris, roughness: state.roughness, peakWind: state.peakWind });
@@ -141,6 +146,10 @@ const panel = createPanel(sim, (state) => {
     reportView = null;
     reports?.reset();
   },
+  onPlace: () => {
+    elsewhere = true;
+  },
+  toggleMap: () => townMap?.toggle(),
 }, { title: "Storm controls", keepCloudBase: () => storm.params.enabled });
 // The storm's panels (Spec 07 v1.19): the Storm section, the radar, Views, Hide instruments.
 const stormParts = mountStormPanel(storm, panel, view);
@@ -154,7 +163,7 @@ const readout = mountReadout(leftCol);
 // Layout modes for phones, tablets and desktops (Spec 21); the peek bar keeps the run controls
 // in reach on a phone.
 let lastSpeed = 1;
-installLayout({
+const layout = installLayout({
   panel: panel.domElement,
   left: leftCol,
   bottom: bottomCol,
@@ -226,6 +235,24 @@ installLayout({
       enabled: () => !panel.waiting,
     },
   ],
+});
+townMap = createTownMap({
+  town: () => sim.town,
+  title: () => panel.townTitle.split(", ")[0]!,
+  params: () => sim.params,
+  middle: () => panel.pathMiddle,
+  place: (p) => panel.placePath(p),
+  waiting: () => panel.waiting,
+  spawn: () => panel.spawn(),
+  storm: () => {
+    const s = sim.snapshot;
+    return { time: sim.resetting ? 0 : s.time, x: s.tornado.center.x, z: s.tornado.center.z, r: s.tornado.rMax, over: s.phase === "dissipated" };
+  },
+  room: (px) => {
+    app.style.left = `${px}px`;
+    layout.setInset(px);
+    resizeView();
+  },
 });
 roughLegend = mountRoughnessLegend(leftCol);
 roughLegend.setVisible(panel.state.roughness);
@@ -319,10 +346,15 @@ function frame(now: number): void {
   if (!reportView?.open) {
     view.setTown(isGenerated(sim.town) ? sim.town : null);
     view.setHandTown(!isGenerated(sim.town));
+    if (elsewhere && !sim.resetting) {
+      elsewhere = false;
+      view.startOver();
+    }
     view.draw(f.prev, f.curr, f.alpha);
     probe.update(f.curr, panel.state.probeHeight);
   }
 
+  townMap?.update();
   readoutTimer -= realDt;
   if (readoutTimer <= 0) {
     readout.update(computeReadout(f.curr));
@@ -355,12 +387,13 @@ void frameTest?.start({
 });
 
 let resized: number | undefined;
-window.addEventListener("resize", () => {
+function resizeView(): void {
   view.resize(app.clientWidth, app.clientHeight);
   // (once its size stays: dragging an edge is one change)
   clearTimeout(resized);
   resized = window.setTimeout(() => quality.controller.tryHigher(), 500);
-});
+}
+window.addEventListener("resize", resizeView);
 
 if (import.meta.env.DEV || __FRAME_TEST__) {
   Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)

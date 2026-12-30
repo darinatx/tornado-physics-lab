@@ -2,7 +2,7 @@
  * The plan of a whole generated town (Spec 24, How a town is made, steps 1 to 5): section lines, highways, the outline it has grown to, when each
  * piece was built up and what it is for, and the main roads. All of it at once, before any street; the tiles follow from it.
  */
-import { FREEWAYS as F, HOMES_PER_KM2, LAND, OUTLINE, SECTION as S, TILE, TOWN_TYPES, USE } from "../../config/towns";
+import { FREEWAYS as F, LAND, OUTLINE, SECTION as S, TILE, TOWN_TYPES, USE } from "../../config/towns";
 import type { Age, TownType, Use } from "../../config/towns";
 import { crossPaths, nearestOnPath, pathAt, pathEnd, pathLength, pathStart } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
@@ -11,6 +11,9 @@ import { Access } from "./access";
 import { draws, FOR, mix } from "./draws";
 import { layHighways, TYPE_NO } from "./highways";
 import type { Center, Highway, Survey } from "./highways";
+import { homesOn } from "./homesOn";
+
+export { homesOn };
 
 export type MainRoad = "arterial" | "collector" | "country" | "highway";
 export interface TownPlan {
@@ -419,12 +422,6 @@ export function planTown(type: TownType, number: number): TownPlan {
 export function landAt(p: TownPlan, x: number, z: number): Use {
   const [i, j] = [Math.floor((x - p.x0) / p.c), Math.floor((z - p.z0) / p.c)];
   return i < 0 || j < 0 || i >= p.n || j >= p.n ? 0 : (p.use[j * p.n + i] as Use);
-}
-
-/** Homes a km² on land of a kind and age. */
-export function homesOn(use: Use, age: Age): number {
-  const H = HOMES_PER_KM2;
-  return use === USE.homes ? H.homes[age] : use === USE.roomy ? H.roomy[age] : use === USE.flats ? H.flats : use === USE.mobile ? H.mobile : use === USE.main ? H.main : use === USE.downtown ? H.downtown : 0;
 }
 
 /** Main roads, tile edge by tile edge: arterials on the section lines and collectors halfway between them where the town is, country roads on the

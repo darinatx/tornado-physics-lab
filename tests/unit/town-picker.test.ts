@@ -58,9 +58,9 @@ describe("Spec 24 — choosing a town", () => {
     expect(c.plan.cells).not.toEqual(a.plan.cells);
   });
 
-  test("TOWN-12: over 20 small towns and 20 rural maps every preset at every Direction starts in the fields outside the outline, aims at the town's middle and reaches the town", () => {
+  test("TOWN-12: over 20 small towns, 20 rural maps and 20 medium cities every preset at every Direction starts in the fields outside the outline, aims at the town's middle and reaches the town", () => {
     let moved = 0;
-    for (const type of ["small", "rural"] as const)
+    for (const type of ["small", "rural", "medium"] as const)
       for (let no = 1; no <= 20; no++) {
         const t = new WholeTown(`${type}:${no}`);
         for (let heading = 0; heading < 360; heading += 30) {

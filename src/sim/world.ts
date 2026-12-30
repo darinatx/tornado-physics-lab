@@ -29,7 +29,7 @@ import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/type
 import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
-import { isGenerated } from "./towns/townId";
+import { isGenerated, partsOf } from "./towns/townId";
 import { townPaving } from "./streets";
 import { pavedWithin } from "../core/terrain/paving";
 import type { Paved } from "../core/terrain/paving";
@@ -165,7 +165,7 @@ export type TileThings = Pick<TownTile, "i" | "j" | "homes" | "blocks" | "trees"
 
 /** A generated town before any of its tiles has joined. `whole`: its plan (null: the page's copy, which is told what joins and lays out nothing). */
 export function emptyTown(id: GeneratedId, whole: WholeTown | null): TownLayout {
-  return { hood: new HomeGrid(whole), blocks: [], paving: whole, trees: [], poles: [], vehicles: [], number: Number(id.split(":")[1]) };
+  return { hood: new HomeGrid(whole), blocks: [], paving: whole, trees: [], poles: [], vehicles: [], number: partsOf(id).number };
 }
 
 /** What stands in a town and where, before anything happens to it. */

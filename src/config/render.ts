@@ -153,6 +153,10 @@ export const CAMERA = {
   startHeight: 100,
   /** It looks at the spawn's axis this far up, as a share of the cloud base. */
   startLookUp: 0.4,
+  /** A tornado that starts nearer to the world's middle than the first or farther than the second (m; every preset over a small town or a hand-made one lies between) is seen from so
+   *  far down its path instead. */
+  startBetween: [1500, 4000],
+  startAhead: 2800,
   /** Turning follow on turns the camera to the core over this long (s, eased; REND-19): quick
    *  enough to feel immediate, slow enough not to snap. */
   followTurnTime: 0.6,

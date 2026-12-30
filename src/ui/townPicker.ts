@@ -1,7 +1,7 @@
 /** Which town stands in the tornado's way (Spec 24, TOWN-16): a type, New town, and the number that brings a town back. The choosing itself, without the panel. */
 import type { TownType } from "../config/towns";
 import type { TownId } from "../sim/mixedTown";
-import { isGenerated } from "../sim/towns/townId";
+import { isGenerated, partsOf } from "../sim/towns/townId";
 import type { GeneratedId, TownPlace } from "../sim/towns/townId";
 
 /** What the Town control lists: the towns made by number first, then the two that were planned by hand. */
@@ -43,8 +43,8 @@ export function numberOf(typed: unknown): number | null {
 export const idOf = (c: TownChoice): TownId => (isType(c.type) ? (`${c.type}:${c.number}` as GeneratedId) : c.type);
 export function choiceOf(id: TownId, number = 1): TownChoice {
   if (!isGenerated(id)) return { type: id, number };
-  const [type, n] = id.split(":");
-  return { type: type as TownType, number: Number(n) };
+  const { type, number: n } = partsOf(id);
+  return { type, number: n };
 }
 /** Whether it is made by number: New town and the number belong to those alone. */
 export const byNumber = (c: TownChoice): boolean => isType(c.type);

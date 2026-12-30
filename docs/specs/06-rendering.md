@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.69) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.70) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -286,7 +286,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   Q/E tilt down/up; right-drag turns too.
 - **REND-17**: The starting view is over the center of town, 100 m up, facing where the
   tornado spawns: looking at its axis at 40% of the cloud-base height (if it spawns within
-  1 m of the town center, along its heading). Follow is off to start.
+  1 m of the town center, along its heading). Follow is off to start. *(v1.70)* A tornado that starts farther than 4 km from the
+  world's middle, or nearer than 1.5, is seen from 2.8 km down its path instead. The view is taken again whenever the storm is to start
+  somewhere else: another town, or a path moved on the map (Spec 24, TOWN-27).
 - **REND-16**: Held keys never stick: a key-up always releases its key (whatever has focus or
   modifiers), pressing ⌘, Ctrl or Alt releases every flying and turning key (macOS sends no
   key-up for keys released while ⌘ is held), and so does the page losing focus or visibility.
@@ -834,6 +836,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.70 (2026-12-30, Phase 16 slice F): the starting view goes along when a town or its map (Spec 24) puts the tornado elsewhere, and stands down the path where the start is far from the middle or beside it (REND-17). **Cost:** none. Approved.
 - v1.69 (2026-12-30, Phase 16 slice D2; asked for by the user): the ground drawn by what grows there (decision 37; Spec 24, TOWN-61, 64, 65). **Cost:** Spec 24, Cost. Approved.
 - v1.68 (2026-12-30, from `main`, where it was v1.54 with decisions 31 and 32; asked for by the user after a mock-up): the storm view's tornado: a funnel that forms as a thin torn rope and grows into the rule's (REND-71), joined to the wall cloud up to the storm's base (REND-28), inner vortices as ribs
   in its side (REND-72), slender in LP storms (REND-73), dust in plumes. Decisions 35 and 36. Drawing only. The clouds and the rain are Spec 11 v2.13. **Cost:** with Spec 11 v2.13's. Approved.

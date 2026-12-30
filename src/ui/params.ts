@@ -12,6 +12,10 @@ import type { PanelState } from "./panelDefaults";
 import { createSpawnGate } from "./spawnGate";
 import { another, byNumber, choiceOf, idOf, noteOf, numberOf, titleOf, TOWN_OPTIONS } from "./townPicker";
 import type { TownChoice } from "./townPicker";
+import { cutBack, matureOf } from "./map/path";
+import type { Placed } from "./map/townMap";
+import { pathLength } from "../core/storm/path";
+import { idFor, isGenerated, originOf, townOf } from "../sim/towns/townId";
 
 export type { PanelState } from "./panelDefaults";
 
@@ -36,6 +40,12 @@ export interface Panel {
   showSpeedControl(on: boolean): void;
   /** The chosen town's name, once the sim knows it. */
   tellTown(): void;
+  /** That name, and how many live there. */
+  readonly townTitle: string;
+  /** Where the path's middle was put, in the town's coordinates; null: as the town has it (Spec 24, TOWN-27). */
+  readonly pathMiddle: { x: number; z: number } | null;
+  /** Start the storm over on this path; null: on the town's first one. */
+  placePath(p: Placed | null): void;
   /** Set a parameter as its control would, without marking the preset Custom (the storm sets the
    *  cloud base: it belongs to the storm, not the tornado preset). */
   setParam(key: "cloudBase", value: number): void;
@@ -49,6 +59,7 @@ export interface Panel {
 }
 
 const CUSTOM = "custom";
+const sameTown = (a: string, b: string): boolean => (isGenerated(a) && isGenerated(b) ? townOf(a) === townOf(b) : a === b);
 
 function tip(c: Controller, text: string): Controller {
   c.domElement.title = text;
@@ -66,6 +77,10 @@ export function createPanel(
     openSavedReport?: () => void;
     /** After a restart or a new preset. */
     onRestart?: () => void;
+    /** The storm starts elsewhere from now on: another town, or its path was put somewhere else. */
+    onPlace?: () => void;
+    /** Open or close the town's map. */
+    toggleMap?: () => void;
   } = {},
   options: {
     /** The panel's title. */
@@ -110,21 +125,26 @@ export function createPanel(
     }),
     "The same type and number always make the same town, on every computer. Type a number to bring its town back.",
   );
+  const mapCtl = tip(gui.add({ map: () => actions.toggleMap?.() }, "map").name("🗺 Map and tornado path"), "Open a map of this town beside the picture. Drag the tornado's path to move it; pull either end to turn it or change its length.");
   const townEl = document.createElement("div");
   townEl.className = "preset-desc town-desc";
-  numberCtl.domElement.after(townEl);
+  mapCtl.domElement.after(townEl);
+  // Its tornado's path: where the map put its middle, how long an end was pulled to (m), and what direction and time at full strength it had before.
+  let pathMiddle: { x: number; z: number } | null = null;
+  let pulledTo: number | null = null;
+  const first = { heading: sim.params.heading, tMature: sim.params.tMature };
   let told = "";
   const showTown = (): void => {
     shown.type = town.type;
     shown.number = String(town.number);
     townCtl.updateDisplay();
     numberCtl.updateDisplay();
-    for (const c of [newTown, numberCtl]) c.show(byNumber(town));
+    for (const c of [newTown, numberCtl, mapCtl]) c.show(byNumber(town) && (c !== mapCtl || !!actions.toggleMap));
     tellTown();
   };
   /** Its name comes from the sim once the town stands. */
   const tellTown = (): void => {
-    const title = titleOf(town, sim.town === idOf(town) ? sim.place : null);
+    const title = titleOf(town, sameTown(sim.town, idOf(town)) ? sim.place : null);
     const text = `${title}\n${noteOf(town)}`;
     if (text === told) return;
     told = text;
@@ -132,10 +152,36 @@ export function createPanel(
   };
   function choose(c: TownChoice): void {
     town = c;
+    pathMiddle = pulledTo = null;
+    setPath(first);
     showTown();
     sim.reset(undefined, idOf(c));
     gate.wait();
     actions.onRestart?.();
+    actions.onPlace?.();
+  }
+  /** Direction and time at full strength, with their controls and without marking the preset Custom: the tornado is as strong as before. */
+  function setPath(p: { heading: number; tMature: number }): void {
+    const next = { heading: p.heading, tMature: p.tMature };
+    if (next.heading === sim.params.heading && next.tMature === sim.params.tMature) return;
+    Object.assign(values, next);
+    sim.setParams(next);
+    for (const c of controllers) c.updateDisplay();
+  }
+  function placePath(p: Placed | null): void {
+    pathMiddle = p?.middle ?? null;
+    if (!p) pulledTo = null;
+    setPath(p ?? first);
+    if (p?.pulled) pulledTo = pathLength(sim.params);
+    const id = sim.town;
+    if (isGenerated(id)) {
+      const to = idFor(id, pathMiddle);
+      const o = originOf(to);
+      sim.reset(undefined, to, pathMiddle && { x: pathMiddle.x - o.x, z: pathMiddle.z - o.z });
+    }
+    gate.wait();
+    actions.onRestart?.();
+    actions.onPlace?.();
   }
   showTown();
   const presetCtl = tip(
@@ -152,6 +198,9 @@ export function createPanel(
     applyingPreset = true;
     const next = { ...defaultParams(), heading: sim.params.heading, ...p.params };
     if (options.keepCloudBase?.()) next.cloudBase = sim.params.cloudBase;
+    first.tMature = next.tMature;
+    // (An end that was pulled keeps the path as long as it was made.)
+    if (pulledTo !== null) next.tMature = matureOf(pulledTo, next);
     Object.assign(values, next);
     sim.setParams(next);
     sim.reset();
@@ -176,6 +225,18 @@ export function createPanel(
     gate.wait();
     actions.onRestart?.();
   };
+  /** No path is longer than the longest (Spec 24, TOWN-27), whichever slider makes it so; and what a slider says is what Reset goes back to. */
+  const settle = (key: string): void => {
+    const t = cutBack(sim.params);
+    if (t !== sim.params.tMature) {
+      values.tMature = t;
+      sim.setParams({ tMature: t });
+      for (const c of controllers) c.updateDisplay();
+    }
+    if (key === "heading") first.heading = sim.params.heading;
+    if (key === "tMature") [first.tMature, pulledTo] = [sim.params.tMature, null];
+    gate.changed(key);
+  };
   gate.onPath = restart;
   const restartCtl = tip(
     gui.add({ restart }, "restart").name("↻ Restart tornado"),
@@ -199,7 +260,7 @@ export function createPanel(
         sim.setParams({ [d.key]: v });
         markCustom();
       })
-      .onFinishChange(() => gate.changed(d.key));
+      .onFinishChange(() => settle(d.key));
     controllers.push(tip(c, d.help));
   }
   controllers.push(
@@ -216,7 +277,7 @@ export function createPanel(
   );
   for (const [key, label, max, help] of [
     ["tUp", "Forming time (s)", 300, "How long the tornado takes to reach full strength."],
-    ["tMature", "Full-strength time (s)", 900, "How long it stays at full strength."],
+    ["tMature", "Full-strength time (s)", 2500, "How long it stays at full strength."],
     ["tRope", "Dying time (s)", 300, "How long it takes to rope out and dissipate."],
   ] as const) {
     controllers.push(
@@ -224,7 +285,7 @@ export function createPanel(
         advanced.add(values, key, 5, max, 5).name(label).onChange((v: number) => {
           sim.setParams({ [key]: v });
           markCustom();
-        }).onFinishChange(() => gate.changed(key)),
+        }).onFinishChange(() => settle(key)),
         help,
       ),
     );
@@ -323,6 +384,13 @@ export function createPanel(
     spawn: () => gate.spawn(),
     restart,
     tellTown,
+    get townTitle() {
+      return titleOf(town, sameTown(sim.town, idOf(town)) ? sim.place : null);
+    },
+    get pathMiddle() {
+      return pathMiddle;
+    },
+    placePath,
     get speed() {
       return run.speed;
     },

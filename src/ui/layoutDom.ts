@@ -44,6 +44,8 @@ export interface Layout {
   setRadarOpen(open: boolean): void;
   setSheet(s: SheetStop): void;
   setDrawerOpen(open: boolean): void;
+  /** The page's left so many px belong to something else (Spec 24, the town's map): every panel goes beside it. */
+  setInset(px: number): void;
   /** Re-measure and re-place now. */
   update(): void;
 }
@@ -59,13 +61,15 @@ function readSafe(probe: HTMLElement): Safe {
   return { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
 }
 
+/** How much of the page's left side the panels leave free (px). */
+let inset = 0;
 function place(el: HTMLElement, r: Rect | null, how: "box" | "bottom" | "top" | "at"): void {
   if (!r) {
     el.style.display = "none";
     return;
   }
   el.style.display = "";
-  el.style.left = `${r.left}px`;
+  el.style.left = `${r.left + inset}px`;
   el.style.right = "auto";
   if (how === "at") {
     // just its position; its size is its own (the layout measured it)
@@ -131,6 +135,7 @@ export function installLayout(h: LayoutHosts): Layout {
     setRadarOpen,
     setSheet,
     setDrawerOpen,
+    setInset,
     update,
   };
   const safeProbe = document.createElement("div");
@@ -321,7 +326,7 @@ export function installLayout(h: LayoutHosts): Layout {
   function frameFor(s: LayoutState) {
     return layoutFrame({
       mode,
-      vw: window.innerWidth,
+      vw: window.innerWidth - inset,
       vh: window.innerHeight,
       coarse,
       safe,
@@ -362,7 +367,7 @@ export function installLayout(h: LayoutHosts): Layout {
   let pending = false;
   function update(): void {
     pending = false;
-    const nextMode = layoutMode({ width: window.innerWidth, height: window.innerHeight, coarse });
+    const nextMode = layoutMode({ width: window.innerWidth - inset, height: window.innerHeight, coarse });
     if (nextMode !== mode || first) {
       first = false;
       state = nextLayoutState(state, mode, nextMode);
@@ -405,6 +410,10 @@ export function installLayout(h: LayoutHosts): Layout {
   }
   function setDrawerOpen(open: boolean): void {
     state = { ...state, drawerOpen: open };
+    update();
+  }
+  function setInset(px: number): void {
+    inset = px;
     update();
   }
   function setRadarOpen(open: boolean): void {

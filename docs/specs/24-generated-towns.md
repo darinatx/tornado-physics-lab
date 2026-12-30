@@ -1,10 +1,11 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.51) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.52) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
 and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60;
-and slice D2's part, that is *Where town meets country*, TOWN-59 as it now reads and TOWN-61 to 65.
+and slice D2's part, that is *Where town meets country*, TOWN-59 as it now reads and TOWN-61 to 65;
+and slice F's first part, the map: *The town's number, and the storm's path* whole, *Slice F: the map*, TOWN-12 for medium cities, TOWN-27, TOWN-36, and of TOWN-37 the downtown's place, its counts and heights and what the map shows of it.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -150,9 +151,9 @@ Each step uses only land that the ones before it left free: nothing is laid over
      the traffic across. A collector stays all the same where another road would stop short or be cut off without it, where a park or a neighborhood has no other road, and across a highway's land it stays or goes as a whole.
    - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere, 151 m for a large store with its trucks' court behind *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
    - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between (Parking). No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
-   - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, half a square kilometer or less in a medium city, about 1 km² in a large metro, 3 and 2 km² in a major
+   - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, 0.65 km² in a medium city (the four pieces round its middle), about 1 km² in a large metro, 3 and 2 km² in a major
      one's two; every 400 m piece of it has a high-rise (in a medium city, a building of 7 stories or more). The tallest stand near the middle, at most one to a block, with buildings of 2–11 stories between them.
-   - *How many and how tall* follows real skylines ("Published data"): the *i*-th tallest of *N* has *low* + (*top* − *low*) · *i*^−*p* · (1 − *i*/(*N* + 1)) stories, with *low* 12 and *p* 0.47 in a large metro and 0.2 in a major one, 7 and 0.5 in a medium city *(fitted by eye)*. Town, number and skyline go together: the plan fixes them, so the map can show them.
+   - *How many and how tall* follows real skylines ("Published data"): the *i*-th tallest of *N* has *low* + (*top* − *low*) · *i*^−*p* · (1 − (*i* − 1)/(*N* + 1)) stories, with *low* 12 and *p* 0.47 in a large metro and 0.2 in a major one, 7 and 0.5 in a medium city *(fitted by eye)*. Town, number and skyline go together: the plan fixes them, so the map can show them.
    - *Old main streets* are not downtowns: a small town's center, the centers of towns a metro has grown over and a ring round each downtown have shops and offices of 1–4 stories, the ring apartments too. Blocks are filled by their own size: along the main street, shops wall to wall that face it,
      looser behind an alley; in blocks farther back a few buildings on lots of their own *(shares are estimates)*. A downtown's street grid isn't squeezed by a freeway; it stops at it.
    - *No land with a purpose stays empty* (the user, 2026-12-28). Each block or strip meant for homes, shops, offices or industry gets at least one building. What a freeway leaves too small to build on becomes grass and is drawn as such.
@@ -423,7 +424,7 @@ counts and names its old streets from its own center, so two suburbs can both ha
 - **The town has its own number,** apart from the storm's seed. The same storm can cross many towns, and many storms the same town. A type and a number give the same town on every machine.
 - **Small town and medium city: the tornado starts in the fields,** just outside the outline, and heads across the town. Today the middle of its path lies on the town's center (INST-24). New rule: the path's line still
   passes through the town's middle, but if half its length is less than the distance from there to the outline, the start moves back to just outside it. A weak tornado then dies in the suburbs, as most do.
-  *As built (slice D):* 250 m outside the last built-up land within 150 m of the line, for small towns and rural maps; medium cities follow in slice F, with their opening view.
+  *As built (slices D and F):* 250 m outside the last built-up land within 150 m of the line, for small towns, rural maps and medium cities.
 - **Metros: it touches down inside.** An EF4 wedge's path is 5.6 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
 - **Choosing where: a small map of the town** (the user's decision), opened from the Town control. It is drawn from the plan alone, so it shows a whole metro at once: outline, density, highways and main roads, centers and district names, and a
   scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
@@ -439,6 +440,21 @@ counts and names its old streets from its own center, so two suburbs can both ha
 - **The map's colors** (the user, 2026-12-28: too many were alike). Seven kinds of land, not more: homes (mobile homes among them), apartments, downtown, shops and low offices, industry, park or school, open land. Every pair differs by at least 13 in OKLab (×100), and by 8 as color-blind readers
   see it; the key marks the kind under the pointer. Highways are blue and dark gray, so no line has the color of the land it crosses.
 - **Downtown stands out** (the user, 2026-12-28: "very clear where the heavy downtown area will be"): the darkest color, an outline, and a sign beside it, clear of the path, with its name, how many high-rises it has and how tall they are. The sign and outline stay in every coloring. Close up each building shows its stories.
+
+### Slice F: the map
+
+- **A place of the path's own.** A town is planned round its middle, and everything in it has a place in *the town's coordinates*: m east and south of the tile corner nearest to that middle. Until the path is moved those are the world's too. Moved, the world's origin goes with it in steps of 12 tiles (9.66 km):
+  the step nearest to the path's middle. So it follows from the path's place alone, a path of the longest length ends 17 km from it at most (Cost, *Far from the origin*), and a short drag redraws nothing. The town's id says which step, `medium:7@1,0`; with none it is `medium:7`. Every thread reads it there, so nothing can stay behind at the old place.
+- **What a path is:** its middle and the Direction, and its length by forward speed × (forming + full strength + dying). The middle is halfway between where the tornado starts and where it goes out, the turn to the left of its last minute (Spec 11) included. Direction and presets keep the middle. A preset brings its own length, unless
+  an end was pulled: that length stays, as the time at full strength it takes at the new speed.
+- **Pulling an end** solves for the Direction (to 0.1°) and the time at full strength (to 1 s) with which the storm runs from the one end to the other, its last turn included. From 2 km to 20 km; no less time at full strength than 5 s. The sliders keep to the 20 km as well: a longer one is cut back when it is let go.
+- **Its damage width** is worked out, not measured: the wind of Spec 01 in its storm (Spec 11), held still at ten moments of its life, at 10 m over open ground, as the report's swath takes it (Spec 16); the edge on each side is where 65 mph is still reached. The two sides differ: the right one is wider by the forward speed and the rear-flank surge.
+- **Who draws it.** A thread of the map's own makes the plan while the map is open, and sends the page land, roads, centers and names once, and streets and buildings of the tiles in view when one looks close. It ends with the map, so its memory does too. The page draws the land and roads again only when the view changes, and the path over them.
+- **What it says under the picture:** length and time on the ground; about how many homes lie within the damage width, from the plan's homes a km²; the parts of town it crosses, by the plan's older towns in a metro and by the side of the middle in the others.
+- **Hand-made towns have no map:** they have no plan, and lie whole in the opening view.
+- **The camera** goes along: after the path was moved or another town was chosen it takes the start view again; and where the tornado starts farther than 4 km from the world's middle or nearer than 1.5, that view stands 2.8 km down the path, looking back at where the tornado comes from (Spec 06, REND-17).
+- **Beside the picture.** From 900 px of width on the map takes the left 42% of the window (360 to 720 px) and the view with its instruments the rest, so one sees both. On anything narrower it covers the page until it is closed.
+- **Downtown of a medium city:** the four 400 m pieces round its middle, with 4 to 7 high-rises, at least one on each piece and at most one to a block, the tallest near the middle. The plan gives each a place, a footprint and its stories (step 5); the buildings come with their blocks later in this slice.
 
 ## Interface
 
@@ -641,7 +657,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **Memory of what is only drawn** *(measured)*: 0.7 GB more for the page with the look-only city. 80 MB of it are buffers on the graphics card, for 712 tiles within 12 km, 45 of them held in full as well: about 1 MB for a full tile (390 homes with their trees, cars and poles), 0.4 MB for the simple shapes of a whole town of 6.6 km².
 - **Draw calls:** far tiles are drawn in runs through a town's one buffer, near ones in runs of cells.
 - **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
-- **The town's map:** one small picture, drawn from the plan when the town is made, and a line over it. Nothing per step.
+- **The town's map:** nothing per step. Its thread plans the town once more when the map opens (20 ms for a medium city, 0.9 s for a major metro) and works out the damage width in 55 ms a change *(measured)*; both off the page's thread. A picture of the map at most 4 ms *(target)*, only when the view changes.
 - **The land** (slice D2, *targets*): a tile's ground map at most 4 ms and its colors 2 ms, once, on the threads that lay tiles out; 53 MB of graphics memory for the colors *(worked out)*; nothing a step but one look in an array for each new 2 m cell of the ground marks.
   *Measured* on an Apple M5, built as the app is: the ground map 1.1 to 2.6 ms a tile and its colors 0.6 to 0.8 (medians, three types). Small town 1 with an EF4 running, 1920 × 1080: 100% of frames on time from all five cameras, first picture after 2.5 s, 482 MB for the page and 355 MB of graphics memory.
   *Heavy engine* (old and new code side by side, quiet machine): over six slightly shifted storms across the busiest small towns 2% slower on average, between 3% faster and 7% slower, so within chance. In TOWN-18's own storms it takes 5.04 ms over small town 10 (before the slice, the same day: 4.62) and 4.63 over town 11 (4.35), over the 4.5 and 4.4 allowed until then. The user accepted both (2026-12-30, v0.49); the speed itself is left for the phase's last slice (BL-153).
@@ -738,8 +754,13 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 57. **The hand-made towns: a picture only** (slice D2, the user, 2026-12-30). They are the reference for speed and damage checks, so what the wind feels there stays. Their picture may therefore show wheat where the sim has "farmland".
 58. **Fewer trees in open country** (slice D2): 1.0 to 1.8 km of rows a km² was four to seven times what Kansas has (0.24, phase-16-sources.md). Creeks now have most of the country's woods, as in the photographs. Open country has a z₀ of 0.04 to 0.07 m for it (geometric mean, 20 towns), as farmland with a few hedges has (0.055 to 0.2 in the sources, 0.03 without).
 59. **Young rows and bare soil never lie flat** (slice D2): a plant a hand high between bare rows has nothing one would see lodged. They scour as the ground under anything else does; that tilled soil goes sooner is left out, since the dose is calibrated on sod and crops.
+60. **The world's origin moves in steps, and the town's id says so** (slice F): always at the path's middle would redraw and re-lay the whole town for every drag; left at the town's middle a metro's edge would lie 80 km off, too far for the engines' 32-bit numbers. As part of the id it reaches every thread with the town itself.
+61. **The path's middle is what stays** (slice F) when the direction or the preset changes, not its start: that is how a town's first path behaves too (through the middle), and a storm put over a neighborhood still crosses it.
+62. **The damage width by the wind model, not by a table** (slice F): it follows every slider. Against full runs over open ground it is within 40 m in total for all presets from EF2 up *(measured)*.
 
 ## Changelog
+
+- v0.52 (2026-12-30, slice F): the map (*Slice F: the map* new; decisions 60 to 62); medium cities' paths start in the fields (TOWN-12); the high-rises of a medium city's downtown have their places in the plan. **Cost:** nothing a step; under Cost.
 
 - v0.51 (2026-12-30, slice E): TOWN-18 also times the storm over two farmsteads side by side and over a farm at a small town's edge. **Cost:** none.
 - v0.50 (2026-12-30, slice E): barns, bins and silos of the farmsteads are buildings now (Spec 25 v0.5), and one farm in twelve has a tower silo; everything else on every farm stands where it did (TOWN-58). The plain shapes are gone. **Cost:** under Cost, and in Spec 25.

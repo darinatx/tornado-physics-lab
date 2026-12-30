@@ -12,7 +12,7 @@ import { FUNNEL_FORM, QUALITY_TIERS, RENDER, STORM_BAKE, STORM_LOOK } from "../.
 import { DUST_LAYER } from "../dust";
 import { groundDustTable, groundWindPeak } from "../funnelAir";
 import { centralDeficit } from "../../core/wind/pressure";
-import { startView } from "../cameraFly";
+import { startPoint, startView } from "../cameraFly";
 import { outerReach, windAt } from "../../core/wind/windField";
 import type { SimSnapshot } from "../../sim/types";
 import type { Piece } from "../../core/debris/piece";
@@ -309,7 +309,8 @@ const control: StormControl = {
   tornadoOnGround: () => onGround,
   startPose() {
     if (!startSpawn) return null;
-    const v = startView({ x: 0, z: 0 }, { x: startSpawn.x, z: startSpawn.z }, { x: startSpawn.dx, z: startSpawn.dz }, curBase);
+    const [spawn, dir] = [{ x: startSpawn.x, z: startSpawn.z }, { x: startSpawn.dx, z: startSpawn.dz }];
+    const v = startView(startPoint(spawn, dir), spawn, dir, curBase);
     return { position: v.camera, target: v.target };
   },
 };
@@ -1020,7 +1021,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       const tor = snap.tornado;
       curBase = snap.cloudBase;
       onGround = snap.time > 0 && (snap.lifetime <= 0 || snap.time < snap.lifetime);
-      if (!startSpawn) {
+      if (!startSpawn || snap.time === 0) {
         // (as the sim's first frame placed its camera: the spawn point and the track's direction)
         const sp0 = Math.hypot(tor.velocity.x, tor.velocity.z);
         startSpawn = { x: tor.center.x, z: tor.center.z, dx: sp0 > 1e-9 ? tor.velocity.x / sp0 : 1, dz: sp0 > 1e-9 ? tor.velocity.z / sp0 : 0 };

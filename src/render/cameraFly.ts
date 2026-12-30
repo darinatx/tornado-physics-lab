@@ -165,6 +165,16 @@ export function lookStep(camera: Vec3, target: Vec3, yaw: number, pitch: number)
 }
 
 /**
+ * Where the starting view stands (Spec 06 v1.70, REND-17; Spec 24, the map): over the world's middle, or, if the tornado starts too far from it to be
+ * seen well or right beside it, a way down its path.
+ */
+export function startPoint(spawn: { x: number; z: number }, dir: { x: number; z: number }): { x: number; z: number } {
+  const [near, far] = CAMERA.startBetween;
+  const d = Math.hypot(spawn.x, spawn.z);
+  return d >= near && d <= far ? { x: 0, z: 0 } : { x: spawn.x + dir.x * CAMERA.startAhead, z: spawn.z + dir.z * CAMERA.startAhead };
+}
+
+/**
  * Starting view (Spec 06 v1.13, REND-17): over the town center `town`, CAMERA.startHeight up,
  * looking at the spawn point's axis at CAMERA.startLookUp of the cloud base (m). If the tornado
  * spawns on top of the town center, it looks along its heading `dir` (unit, horizontal).

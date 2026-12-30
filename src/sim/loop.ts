@@ -6,6 +6,7 @@ import { SIM_DEFAULTS } from "../config/sim";
 import { lifecycle, lifetime } from "../core/wind/lifecycle";
 import type { Vec2 } from "../core/math/vec";
 import type { TornadoState } from "../core/wind/types";
+import { headingDir, pathSpan } from "../core/storm/path";
 import { driftTotal, driftVelocity, stormLife } from "../core/storm/steering";
 import { growthSimple, LCS } from "../core/storm/lifecycle";
 import { PRESETS as STORM_PRESETS } from "../core/storm/structure";
@@ -90,8 +91,9 @@ export interface Sim {
   /** Queue parameter changes; they apply at the start of the next step. */
   setParams(p: Partial<TornadoParams>): void;
   setTimeScale(k: number): void;
-  /** Restart the run (new start position, time 0). Applies any queued params first. */
-  reset(seed?: number, town?: TownId): void;
+  /** Restart the run (new start position, time 0). Applies any queued params first. `middle`: where the path's middle lies from now on, in the
+   *  world's coordinates (Spec 24, TOWN-27); null: where the town's own path runs, as for a new town. */
+  reset(seed?: number, town?: TownId, middle?: Vec2 | null): void;
   /** Which town stands there (Spec 05 v1.1). */
   readonly town: TownId;
   /** A generated town's name and how many live there (Spec 24). */
@@ -135,13 +137,7 @@ export interface Sim {
   readonly aloftVersion: number;
 }
 
-const DEG = Math.PI / 180;
-
-export function headingDir(deg: number): Vec2 {
-  const a = deg * DEG;
-  // Rotation about +Y by a maps +X to (cos a, -sin a).
-  return { x: Math.cos(a), z: -Math.sin(a) };
-}
+export { headingDir };
 
 export function createSim(
   config: Partial<SimConfig> = {},
@@ -154,6 +150,8 @@ export function createSim(
   const maxFrameDt = config.maxFrameDt ?? SIM_DEFAULTS.maxFrameDt;
   const withBuildings = config.buildings ?? true;
   let town: TownId = config.town ?? "houses";
+  /** Where the path's middle was put; null: it lies where the town's own does. */
+  let middle: Vec2 | null = null;
   /** The town and its debris, made at reset. */
   let world!: World;
   let debris!: DebrisField;
@@ -837,6 +835,10 @@ export function createSim(
   function startPosition(): Vec2 {
     if (config.start) return { x: config.start.x, z: config.start.z };
     // Center the full path on the origin so the whole lifecycle stays on the map.
+    if (middle && stormTrack) {
+      const span = pathSpan(headingDeg, params);
+      return { x: middle.x - span.x / 2, z: middle.z - span.z / 2 };
+    }
     const d = headingDir(headingDeg);
     const half = (lifetime(params) * params.translationSpeed) / 2;
     // (Over a small town: from the fields, however short its path is; Spec 24, TOWN-12.)
@@ -1138,9 +1140,10 @@ export function createSim(
     if (observers.size) taps.step?.();
   }
 
-  function reset(newSeed?: number, newTown?: TownId): void {
+  function reset(newSeed?: number, newTown?: TownId, newMiddle?: Vec2 | null): void {
     applyPending();
     if (newSeed !== undefined) currentSeed = newSeed;
+    if (newMiddle !== undefined || newTown !== undefined) middle = newMiddle ?? null;
     if (newTown !== undefined) town = newTown;
     // The mixed town's plan (and so its paved lots) follows the seed.
     coverMemo = null;

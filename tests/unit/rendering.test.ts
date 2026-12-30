@@ -459,6 +459,26 @@ describe("Spec 06 — rendering", () => {
     expect(DEFAULT_PANEL_STATE.follow).toBe(false);
   });
 
+  test("REND-17: a tornado that starts far from the world's middle or beside it is seen from down its path; every preset over the hand-made towns from the middle", async () => {
+    const { startPoint, startView } = await import("../../src/render/cameraFly");
+    const { PRESETS } = await import("../../src/config/presets");
+    const { headingDir, pathLength } = await import("../../src/core/storm/path");
+    const { defaultParams } = await import("../../src/sim/types");
+    for (const p of PRESETS)
+      for (const heading of [0, 60, 200]) {
+        const [d, half] = [headingDir(heading), pathLength({ ...defaultParams(), ...p.params }) / 2];
+        expect(startPoint({ x: -half * d.x, z: -half * d.z }, d), p.name).toEqual({ x: 0, z: 0 });
+      }
+    const d = headingDir(30);
+    for (const spawn of [{ x: -9000, z: 4000 }, { x: 300, z: -200 }]) {
+      const at = startPoint(spawn, d);
+      expect(Math.hypot(at.x - spawn.x, at.z - spawn.z)).toBeCloseTo(2800, 6);
+      // It comes toward the camera, which looks at it.
+      expect((at.x - spawn.x) * d.x + (at.z - spawn.z) * d.z).toBeCloseTo(2800, 6);
+      expect(startView(at, spawn, d, 500).target).toEqual({ x: spawn.x, y: 200, z: spawn.z });
+    }
+  });
+
   test("REND-19: turning follow on keeps the camera in place and turns it to the core", async () => {
     const { aimAtCore, turnToward, followDelta } = await import("../../src/render/cameraFly");
     const cam = { x: 0, y: 100, z: 0 };

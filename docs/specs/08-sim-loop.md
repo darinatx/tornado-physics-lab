@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.35) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.36) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -139,7 +139,7 @@ interface Sim {
   advance(realDtSeconds: number): { prev: SimSnapshot; curr: SimSnapshot; alpha: number };
   setParams(p: Partial<TornadoParams>): void;   // applied at the next step
   setTimeScale(k: number): void;
-  reset(seed?: number): void;
+  reset(seed?: number, town?: TownId, middle?: Vec2 | null): void;   // another town; where its path's middle lies (Spec 24, TOWN-27)
   stop(): void;                                 // Spec 16: no further steps until reset
   readonly stopped: boolean;
   readonly time: number;
@@ -268,6 +268,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.36 (2026-12-30, Phase 16 slice F): a restart may name the place of the path's middle; it stays there until another town is chosen or it is taken back (Spec 24, TOWN-27). Without one every run is as before. Approved.
 - v1.35 (2026-12-30, Phase 16 slice D): one more known problem that the alarm (SIM-18) counts instead of failing on: a piece just broken off, pushed out of a part of its own house it was still in (BL-157). Only that house, only in the half second in which a piece may still pass its parts, and only up to 10 m/s; anything else fails as before, and no limit has changed. **Cost:** none. Approved.
 - v1.34 (2026-12-29, Phase 16 slice D): typed buildings have numbers of their own, from 2²⁰ on (`FIRST_BLOCK`), so homes and typed buildings can both join a running sim and none is ever renumbered; homes still come first wherever numbers are sorted. They join, leave and come back with their tile (Spec 24, TOWN-51). The hand-made towns run as before, to the last bit. **Cost:** none in the step. Approved.
 - v1.33 (2026-12-29, Phase 16 slice C): tiles that join a running sim, on every thread. The hand-made towns are unchanged. **Cost** (Spec 24): a tile's layout, 6 ms on each of three threads, 0.08 tiles a second at an EF4's speed. Approved.

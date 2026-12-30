@@ -36,7 +36,7 @@ export type ToHost =
   | { type: "advance"; dt: number }
   | { type: "setParams"; seq: number; p: Partial<TornadoParams> }
   | { type: "timeScale"; seq: number; k: number }
-  | { type: "reset"; seq: number; seed?: number; town?: TownId }
+  | { type: "reset"; seq: number; seed?: number; town?: TownId; middle?: { x: number; z: number } | null }
   | { type: "stop"; seq: number }
   | { type: "focus"; seq: number; p: { x: number; z: number } | null }
   | { type: "autoRepeat"; on: boolean }
@@ -319,7 +319,7 @@ export class SimHost {
         sim.setTimeScale(m.k);
         return null;
       case "reset":
-        sim.reset(m.seed, m.town);
+        sim.reset(m.seed, m.town, m.middle);
         this.services.reset?.();
         if (this.offered) {
           this.offered = false;
@@ -854,8 +854,8 @@ export class SimMirror implements AppSim {
   setTimeScale(k: number): void {
     this.command({ type: "timeScale", k });
   }
-  reset(seed?: number, town?: TownId): void {
-    this.command({ type: "reset", ...(seed === undefined ? {} : { seed }), ...(town ? { town } : {}) });
+  reset(seed?: number, town?: TownId, middle?: { x: number; z: number } | null): void {
+    this.command({ type: "reset", ...(seed === undefined ? {} : { seed }), ...(town ? { town } : {}), ...(middle === undefined ? {} : { middle }) });
   }
   stop(): void {
     this.command({ type: "stop" });

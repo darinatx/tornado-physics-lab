@@ -4,8 +4,7 @@
  */
 import { COVER_OF_GROUND, GROUND_N } from "../../config/groundKinds";
 import type { CoverKind } from "../../config/terrain";
-import { PATH_START, TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
-import type { TownType } from "../../config/towns";
+import { TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
 import type { BlockSpec } from "../../core/blocks/types";
 import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
@@ -15,6 +14,8 @@ import type { GroundCover, Land } from "../../core/terrain/roughness";
 import type { TreeSpec } from "../../core/trees/tree";
 import type { VehicleSpec } from "../vehicles";
 import { example } from "./example";
+import { startBefore } from "./start";
+import { originOf, partsOf, townOf } from "./townId";
 import type { GeneratedId, TownPlace } from "./townId";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
@@ -41,7 +42,7 @@ export interface TownTile {
   net: RoadNet;
 }
 
-/** Where the path's middle lies when a town is first opened: the tile corner with the most homes within reach of a path (Slice D sets the path itself). */
+/** Where the town's own coordinates begin, in the plan's: the tile corner nearest to its middle; in a metro, until its path is set for it (slice G), the one with the most homes within reach. */
 function openingPlace(p: TownPlan): { x: number; z: number } {
   const main = p.centers.find((c) => c.main) ?? p.centers[0]!;
   if (!TOWN_TYPES[p.type].opensInside) return { x: Math.round((main.x - p.x0) / TILE) * TILE + p.x0, z: Math.round((main.z - p.z0) / TILE) * TILE + p.z0 };
@@ -88,16 +89,22 @@ export class WholeTown implements RoadMap, Land {
   private readonly laid = new Map<number, TownTile>();
   private named: TownNames | null = null;
 
-  constructor(readonly id: GeneratedId) {
-    const [type, number] = id.split(":") as [TownType, string];
-    const made = number === "0" && (type === "small" || type === "rural") ? example(type === "rural") : null;
-    this.example = made !== null;
-    this.plan = made?.plan ?? planTown(type, Number(number));
-    this.tiles = made?.tiles ?? townTiles(this.plan);
+  /** Its coordinates' beginning in the plan's, wherever the world's origin lies. */
+  private readonly first: { x: number; z: number };
+
+  /** `same`: this town with its origin elsewhere, whose plan and names it takes over. */
+  constructor(readonly id: GeneratedId, same: WholeTown | null = null) {
+    const { type, number } = partsOf(id);
+    const made = !same && number === 0 && (type === "small" || type === "rural") ? example(type === "rural") : null;
+    this.example = same ? same.example : made !== null;
+    this.plan = same?.plan ?? made?.plan ?? planTown(type, number);
+    this.tiles = same?.tiles ?? made?.tiles ?? townTiles(this.plan);
+    this.named = same?.named ?? null;
     this.top = TOWN_TYPES[type].tallest;
     this.n = this.plan.n / this.plan.q;
-    const at = made?.at ?? openingPlace(this.plan);
-    [this.dx, this.dz] = [at.x, at.z];
+    this.first = same?.first ?? made?.at ?? openingPlace(this.plan);
+    const o = originOf(id);
+    [this.dx, this.dz] = [this.first.x + o.x, this.first.z + o.z];
     [this.x0, this.z0] = [this.plan.x0 - this.dx, this.plan.z0 - this.dz];
     const { n, c, use } = this.plan;
     const size = n * c;
@@ -132,15 +139,8 @@ export class WholeTown implements RoadMap, Land {
    */
   startOf(d: { x: number; z: number }, half: number): { x: number; z: number } | null {
     if (this.example || TOWN_TYPES[this.plan.type].opensInside) return null;
-    const { middle: m, plan: p } = this;
-    const r = 0.71 * p.c;
-    let far = 0;
-    for (const k of p.cells) {
-      const [x, z] = [this.x0 + ((k % p.n) + 0.5) * p.c - m.x, this.z0 + (Math.floor(k / p.n) + 0.5) * p.c - m.z];
-      if (Math.abs(x * d.z - z * d.x) < r + PATH_START.beside) far = Math.max(far, r - x * d.x - z * d.z);
-    }
-    const back = Math.max(half, far + PATH_START.outside);
-    return { x: m.x - back * d.x, z: m.z - back * d.z };
+    const { plan: p, x0, z0 } = this;
+    return startBefore({ n: p.n, c: p.c, x0, z0, cells: p.cells }, this.middle, d, half);
   }
 
   /** A tile's number, or −1 past the plan's edge. */
@@ -231,5 +231,5 @@ export class WholeTown implements RoadMap, Land {
 let last: WholeTown | null = null;
 /** The town of this name. (The last one is kept.) */
 export function wholeTown(id: GeneratedId): WholeTown {
-  return last?.id === id ? last : (last = new WholeTown(id));
+  return last?.id === id ? last : (last = new WholeTown(id, last && townOf(last.id) === townOf(id) ? last : null));
 }

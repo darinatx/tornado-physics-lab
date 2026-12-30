@@ -13,7 +13,7 @@ import type { TreeSpec } from "../core/trees/tree";
 import { HandGround, handTownOf } from "./handGround";
 import type { VehicleYard } from "../sim/vehicles";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
+import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startPoint, startView, touchCameraStep } from "./cameraFly";
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
 import { CAMERA, QUALITY_TIERS, RENDER, TOUCH } from "../config/render";
 import { ContextGuard } from "./contextGuard";
@@ -55,7 +55,6 @@ import { createDustLayer } from "./dust";
 import { createLeafLayer } from "./leaves";
 
 /** The town is laid out over ±CITY.extent/2 about the origin (src/sim/city.ts). */
-const TOWN_CENTER = { x: 0, z: 0 } as const;
 
 export interface Layers {
   arrows: boolean;
@@ -100,6 +99,8 @@ export interface SimRenderer {
   lookAt(x: number, z: number, distance: number): void;
   /** Put the camera at a point looking at another (stops following the tornado). */
   setView(position: Vec3, target: Vec3): void;
+  /** Back to the starting view, of the run that begins next (Spec 24, the map: the storm starts elsewhere). */
+  startOver(): void;
   /** Touch (Spec 21): a pinch, twist, tilt or height step; a double tap's flight; and the
    *  one-finger pan held off while a multi-finger gesture is on. */
   touchCamera(o: TouchCameraStep): void;
@@ -614,7 +615,7 @@ export function createRenderer(
         // Over the town center, facing where the tornado spawns (REND-17).
         const sp = Math.hypot(s.velocity.x, s.velocity.z);
         const dir = sp > 1e-9 ? { x: s.velocity.x / sp, z: s.velocity.z / sp } : { x: 1, z: 0 };
-        const v = startView(TOWN_CENTER, s.center, dir, curr.cloudBase);
+        const v = startView(startPoint(s.center, dir), s.center, dir, curr.cloudBase);
         controls.target.set(v.target.x, v.target.y, v.target.z);
         camera.position.set(v.camera.x, v.camera.y, v.camera.z);
         camera.lookAt(controls.target);
@@ -879,6 +880,9 @@ export function createRenderer(
     },
     onContextRestored(cb) {
       restoredCbs.push(cb);
+    },
+    startOver() {
+      placed = false;
     },
     setView(position, target) {
       follow = false;

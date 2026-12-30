@@ -9,17 +9,21 @@ export type TownType = "rural" | "small" | "medium" | "large" | "major";
 /** What a type's towns are drawn from (Spec 24, Types and Published data: whole urban areas, US Census Bureau). */
 export const TOWN_TYPES = {
   /** Homes in all; homes a km² of the built-up area; the side of a piece of land that is built up at once; how far the plan reaches from the middle (m). `opensInside`: until
-   *  the path has a map of its own (Slice D), its middle lies over homes, not over the town's middle, where nothing stands yet but grass. `tallest`: nothing
+   *  its path is set for it (Slice G), its middle lies over homes, not over the town's middle, where nothing stands yet but grass. `tallest`: nothing
    *  built there is higher (m; grows with the types that come in slices F and G). */
   rural: { homes: [24, 60], density: [390, 390], cell: SECTION / 8, half: 14000, opensInside: false, tallest: 25 },
   small: { homes: [900, 1800], density: [420, 560], cell: SECTION / 8, half: 9656, opensInside: false, tallest: 25 },
-  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000, opensInside: true, tallest: 15 },
+  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000, opensInside: false, tallest: 15 },
   large: { homes: [220000, 435000], density: [370, 400], cell: SECTION / 4, half: 43000, opensInside: true, tallest: 15 },
   major: { homes: [2100000, 2500000], density: [490, 530], cell: SECTION / 4, half: 86000, opensInside: true, tallest: 15 },
 } as const;
 
 /** Where a tornado starts whose town lies whole in its way (TOWN-12), m: so far outside the last built-up land on its line, and land this near to the line counts. */
 export const PATH_START = { outside: 250, beside: 150 } as const;
+
+/** The tornado's path on the town's map (TOWN-27), m: no longer (the user, 2026-12-29) and no shorter; the least time at full strength (s); and the
+ *  steps in which the world's origin follows the path's middle: 12 tiles, so that no path's end lies more than 17 km from it. */
+export const PATH = { most: 20_000, least: 2_000, mature: 5, step: 12 * TILE } as const;
 
 /** The outline (TOWN-05): it fills no more than this much of the box round it, and no edge toward the fields is straight for longer (m; estimates). */
 export const OUTLINE = { fill: 0.6, straight: SECTION / 2 } as const;
@@ -63,6 +67,12 @@ export const LAND = {
   medium: { ages: [0.2, 0.46, 0.76, 1], flats: 0.21, mobile: 0.025, shops: 0.06, industry: 0.09, park: 0.05, downtown: 400, ring: 900 },
   large: { ages: [0.12, 0.34, 0.68, 1], flats: 0.24, mobile: 0.025, shops: 0.06, industry: 0.09, park: 0.06, downtown: 620, ring: 1400 },
   major: { ages: [0.07, 0.24, 0.62, 1], flats: 0.36, mobile: 0.02, shops: 0.07, industry: 0.1, park: 0.06, downtown: 1000, ring: 2000 },
+} as const;
+/** The high-rises of a downtown (Spec 24, step 5; Published data, Skylines): how many, the stories of the tallest, those the lowest go down to, and how fast
+ *  they get lower (fitted by eye). `width`, `depth`: footprints that fit half a downtown block (m). `off`: how far chance moves one away from the middle.
+ *  `behind`, `behindMain`: from the middle of a downtown street, of a main road, to a wall: half its paving and a 4 m sidewalk (m). */
+export const SKYLINE = {
+  medium: { count: [4, 7], top: [12, 18], low: 7, bend: 0.5, width: [28, 42], depth: [26, 35], off: [0.6, 1.4], behind: 10.1, behindMain: 13 },
 } as const;
 /** Homes a km² on land of each kind: neighborhoods by age as the tiles come out (a test holds the two together), the rest estimates (half-acre lots,
  *  on an old grid's shallow blocks a little less; courts of two- and three-story flats; flats over and behind old shops). */

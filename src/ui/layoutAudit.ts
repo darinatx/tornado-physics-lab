@@ -74,7 +74,7 @@ export function auditLayout(): {
     .map((b) => b.name);
 
   const coarse = document.body.classList.contains("pointer-coarse");
-  const roots = panels.flatMap(([, s]) => [...document.querySelectorAll(s)]);
+  const roots = [...panels.map(([, s]) => s), ".town-map"].flatMap((s) => [...document.querySelectorAll(s)]);
   const smallTargets: string[] = [];
   const tinyText: string[] = [];
   const min = MOBILE.touchTarget;
