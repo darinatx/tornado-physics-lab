@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.25) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.26) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -28,6 +28,7 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | Elementary school | 15 (ES) | box, several blocks | 1 | wings 60–80 × 18 | B |
 | Church | C-3 (C-HC, Canada) | masonry with steeple | 1 (tall) | 25–35 × 12–16 | B |
 | Low-rise office or main-street building | 17 (LRB) | framed | 2–4 | 12–40 × 18–30 | C |
+| Old brick building *(v1.26)* | 9 (SPB) | box, unreinforced brick | 1–3 | 9–18 × 18–28 | Phase 16 D |
 | Mid-rise | 18 (MROB) | framed | 5–14 | 25–45 × 20–35 | C |
 | High-rise, skyscraper | 19 (HROB) | framed | 24 and 38 | 34–44 × 32–40 | C |
 | Hospital | 20 (IB) | framed, several blocks | 6–8, wings 2–3 | up to 120 × 90 | C |
@@ -79,6 +80,9 @@ Environment Canada's table 28 (C-3, km/h, converted). They live in `src/config/d
 | 9 | 139/121/153 | | 145/120/167 | 159/123/183 | 146/118/170 | | | |
 | 10 | 158/133/186 | | 210/181/268 | 228/190/290 | 148/127/172 | | | |
 | 11 | 192/163/224 | | | | 210/178/268 | | | |
+
+DI 9 *(v1.26)*, small professional building (its picture at spc.noaa.gov/efscale, read 2026-12-30), DOD 1 to 9: 65/54/81, 78/65/98, 89/74/107, 100/82/118,
+100/84/117, 103/85/123, 124/105/145, 144/123/165, 157/148/200.
 
 ## Model
 
@@ -189,6 +193,42 @@ rotating about their bases. The model follows that sequence:
 | Parapet (m) | 1.0 | 0.8 | 0.6 | DI 12: 2–3 ft |
 | Canopy | front walkway, 3 m deep | none | none | DI 10 |
 
+### Old brick buildings *(v1.26)*
+
+The buildings of an old main street, from before 1940: **brick walls of three wythes, without a bar of steel in them, that carry wooden floors and a wooden roof.** The user, 2026-12-30, on the storm over a small town: its downtown
+buildings "should not be steel reinforced", should look like old brick ones and come down more easily. They had been the low-rise office of the mixed town's downtown, whose steel frame stands in any wind it meets.
+
+What the surveys found: in Mayfield, Kentucky (EF4, December 10, 2021) shops of one and two stories, with bearing walls of brick, wooden floors and roof joists and large windows along the front, fell into heaps; the surveyors rated
+them on DI 9, whose list of constructions names bearing masonry with a wooden roof (Marshall and others, *AMS 30th Conference on Severe Local Storms*, 2022, §3.4). Loads worked out for that town's post office put the start at the roof, lifted off
+walls that nothing ties it to, and then at the walls, which had only the roof to hold their tops (Kaushal and others 2024, par.nsf.gov 10532631; the same after Joplin 2011 and Nashville 2020). So they are box buildings, with these differences:
+
+- **Floors and roof span from side wall to side wall,** the short way, their joists' ends in pockets of the brick. The side walls bear; the front and rear walls only stand. So a roof goes a line from side to side at a time, and a side wall that falls
+  takes its line of every floor above it along. (Where a building is wider than about 8 m a beam on wooden posts stands under the middle; it goes with its line and isn't drawn.)
+- **Nothing ties the roof down** but its weight, the parapet on top of the joists' ends and a few iron anchors.
+- **The walls** have no bending strength but what their weight and old lime mortar give. Once the roof is off, a wall stands by its weight: 4 m of it falls in 23 m/s square on it.
+- **Side by side** (attached shops, "Buildings of several blocks"): a wall bay that a neighbor's wall stands against isn't loaded by the wind **as long as that wall stands with its own floor or roof on it.** When the neighbor goes, or its roof, the bay is an outside wall
+  like any other. So a row is eaten from its open end or from above, and two walls left standing back to back don't hold each other up for good. The calm screen and the waiting (BLDG-11, 32) leave that shelter out, which only makes them look sooner:
+  nothing has to be woken when a neighbor falls.
+- **Openings:** storefront windows along the ground story of the front, narrower ones above and in every wall that is free. `plain` gives a building ordinary windows on its ground story too: the town hall.
+- **Rooftop units** it has none.
+
+| Part | Value | Source or note |
+|---|---|---|
+| Story height; bay (m) | 4; 4 | shop floors of 12–14 ft; a window to a bay. (Bays of 3.2 m gave half again as many pieces: see Cost) |
+| Wall | 300 mm, 5,500 Pa | three wythes, 115 psf (ASCE 7 Table C3-1) |
+| Wall bending M (N·m/m) | 4,500 | at half height N·t/2 of the wall and parapet above it, 2,500, and 2,000 for a bond of 0.13 MPa: old lime mortar's tests give 0.05–0.3 *(estimate)* |
+| Base strength (share of M) | 0.2 | the bond at its foot, half gone *(estimate)* |
+| Parapet | 1 m, the same wall | 2,000 Pa: 1,650 of weight about its foot, the rest mortar |
+| Roof structure, net (Pa) | 1,500 | the parapet's weight over half a 9 m span is 1,200; anchors at a joist in five |
+| Floors' joists (Pa) | 1,500 | the same, under a story's wall |
+| Deck (Pa) | 5,000 | boards, two nails a joist |
+| Covering (Pa) | 2,000 | built-up felt, old |
+| Roof; its deck and covering; floor (Pa) | 700; 300; 1,000 | joists, boards, plaster |
+| Glass (Pa); cornice (Pa) | 1,200; 900 | old plate; pressed metal |
+
+**How well built.** An old brick building is the weak end of what DI 9 covers (it also has steel frames, studs and reinforced block), and the scale gives its lower bound for that. Surveyors thought even the wind of DOD 8 too high for one of Mayfield's
+shops: a maple beside it stood, so 100 mph rather than 144. In a generated town three in four are **weak** and one in four, tied back and repointed since, **standard** *(estimate)*; none is strong.
+
 ### Metal buildings
 
 Rigid steel frames across the width, 7.5 m apart, with purlins, girts and metal panels, X-bracing
@@ -243,8 +283,8 @@ highest of its blocks'** (each by its own rules below): a survey rates a school 
 block's losses added up.
 
 *(v1.25)* In a generated town each block knows what stands right against it (within 0.5 m): another block of its building, or on main street the attached shop next door.
-Where one stands behind any of a wall bay, up to 0.25 m from it (as far out as anything on a wall starts), the bay has no glass, gutter or brick of its own, a parapet lower than the neighbor can't blow off,
-and the wall falls into its own building with the parapet, whichever way it was loaded. (A framed shop's wall there never falls at all: BLDG-29.) The hand-made towns keep theirs as they were, and their runs.
+Where one stands behind any of a wall bay, up to 0.25 m from it (as far out as anything on a wall starts), the bay has no glass, gutter or brick of its own, and where the neighbor is taller no parapet *(v1.26; up to then one that couldn't blow off)*: a low roof runs up to the taller wall. A parapet stood 5 cm before it, half in front of its upper windows, and splinters caught between the two came out inside one of them.
+The wall falls into its own building, whichever way it was loaded. (A framed shop's wall there never falls at all: BLDG-29.) The hand-made towns keep theirs as they were, and their runs.
 
 ### Mobile homes (slice B)
 
@@ -460,6 +500,7 @@ length: the scale words these rows "all or a large section", and a survey rates 
 | DI | DOD 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|
 | 10 strip mall | any trim | any covering | any glass | any deck | any parapet | any canopy | roof ≥ 1/2 in a section | walls ≥ 1/2 in a section | destroyed |
+| 9 old brick *(v1.26)* | any trim (cornice) | any covering | any glass | – (doors have no strength of their own) | any deck, covering ≥ 1/5 | any parapet | roof ≥ 1/2 | walls ≥ 1/2 | walls and roof ≥ 0.9 |
 | 12 big box | any trim | any covering | any deck, any HVAC, covering ≥ 1/5 | roof down ≥ 1/10 in a section (a long span) | roof lifted off ≥ 1/2 in a section | walls ≥ 1/2 in a section | destroyed | | |
 | 21 metal building | any trim | any overhead door | any panel | any anchorage | any purlin bay | bracing | any frame | frames ≥ 3/4 | |
 | 23 warehouse | any trim | any covering | any overhead door | any deck, any HVAC, covering ≥ 1/5 | non-bearing (end) walls, any bay | bearing (tilt-up) walls ≥ 1/4 in a section | destroyed | | |
@@ -516,6 +557,7 @@ section (a third of the length), or that the frame is bent for good.
 | 3 single-wide | **DOD 4**, roof gone | most of the roof's framing; DOD 3 slid off its piers. DOD 5, rolled over "essentially intact", isn't in FEMA's list: it counts because the scale ranks it above a home that already does (a judgment) |
 | 4 double-wide | **DOD 8**, entire roof structure gone | DOD 6 is a quarter of the roof here, and DOD 7 a slide off the piers |
 | 5 apartments | **DOD 6**, top two stories | DOD 5 is the top story's walls only |
+| 9 old brick *(v1.26)* | **DOD 8**, exterior walls collapsed | DOD 7 is the roof |
 | 10 strip mall | **DOD 8**, exterior walls collapsed | DOD 7 is the roof |
 | 11 mall | **DOD 9**, a large section | DOD 7 and 8 are the top story's walls only |
 | 12 big box | **DOD 6**, exterior walls collapsed | DOD 5 is the roof |
@@ -634,17 +676,23 @@ How slice C's parts are set, beyond their own rows:
   roof goes first, so a stronger deck changes nothing. At 0.5: a tower's parapets and the high school wings' roof and walls,
   which the scale expects to go sooner than an engineered frame school's would.
 
+Old brick buildings *(2026-12-30, v1.26; 240 passes where the mixed town's main street stands)*, median / expected mph by DOD: 65/65, 78/78, 94/89, 96/100, 96/100, 106/103, 126/124, 145/144, 162/157. Its parts:
+
+- **The roof** comes to 0.56 of its engineering strength and the walls to 1.38. Below the estimate for the roof agrees with the survey of Mayfield's shops, where hardly an anchor held; the walls' bond must have been better than old lime mortar's tests.
+- **The boards** keep their engineering strength: they go with their joists, so no row of the table sets them.
+- **Weak** ones, three in four on a main street, reach each row at the scale's lower bound: walls down at 123 mph, a heap at 148.
+
 ### Debris
 
 A failed part releases its whole mass (Spec 04). **What comes off keeps the size it had** *(v1.6)*:
 
 - **A roof cell** whose structure goes with its deck still on comes off as two **roof sections**, each half
   the cell: joists, deck and covering in one piece. Without its deck, its joists go as the three drawn
-  standing there, each standing for a few.
+  standing there, each standing for a few. *(v1.26)* An old brick building's comes off as one section, its joists running from side wall to side wall.
 - **Deck** torn off standing joists, and a **metal building's roof and wall panels**, come off as sheets
   still lapped together, two to a cell or bay, with the covering if it was on.
 - **A wall bay** falls as one slab about its base (tilt-up panel, reinforced block wall), inward when it was
-  pushed in; a **parapet** as one length the same way.
+  pushed in; a **parapet** as one length the same way. *(v1.26)* Old brick has no steel to hold it together: a wall bay sheds a third of itself as loose brick, in three chunks that each stand for many, and the parapet falls to bits, in four.
 - **A wall between units or classrooms** falls in lengths: about its height for block, about 2.5 heights for
   wood framing *(v1.9)*. **A floor** drops a bay at a time, whole *(v1.9)*.
 - **A steel frame** comes down as its two columns and four lengths of rafter.
@@ -774,6 +822,8 @@ houses-only town. What keeps the cost down:
   (8.41 against 5.83).
 - *(v1.18)* **The ratio is replaced** (the user, 2026-12-24). It rose whenever the houses-only town got faster, and said nothing about how fast either town is. At the change it stood at 1.45.
   Against the budgets of 4 ms a step: the sim's worker 7.06, the heavy-debris engine 5.22 (Spec 18's `mixed-ef4`, quiet M5). So BLDG-15 failed until Phase 14's slices C and D brought both down: 3.86 and 3.80 (2026-12-24), and it passes.
+- *(v1.26)* **Old brick buildings** cost what they leave: a low-rise gives off façade, an old brick building all it has, and every slab in the heap touches several others. With bays of 3.2 m the busiest main street took the heavy engine from 4.08 to 4.99 ms a step. So the bays are 4 m, a cell of roof is one piece
+  instead of two, and a parapet falls to bits: the heavy pieces' contacts over that street fell by 22% (4,756 to 3,688). That leaves about a tenth more than the low-rises that stood there: Spec 24, Cost.
 
 ## Interface
 
@@ -828,7 +878,7 @@ its unit and source.
 - **BLDG-12**: Zero pass-through: no debris crosses a standing wall, roof, floor or slab of these buildings.
   *(v1.11)* The center of a rigid body never ends a step on the far side of one from where it began it: among
   several bodies pressed together on a floor the contact solver can push one through, so it is set back on the
-  surface and its speed into it taken out (as a tree's stem is, TREE-08).
+  surface and its speed into it taken out (as a tree's stem is, TREE-08). *(v1.26)* A row of old shops that comes down wall to wall is watched the same way, from three sides. (A parapet that stands against another block's is hit within its own building's outline, as it is drawn, and the outline says which side of it a piece is on; elsewhere its plate is centered on the outline, which would reach 15 cm into the neighbor. With the middle of the plate as the divide, scraps 15 cm inside went out over the party wall: 10 in 13 EF4 passes.)
 - **BLDG-13**: The debris released by a failure has the failed part's mass, and the town's mass
   ledger (DEB-16) balances with these buildings in it.
 - **BLDG-14**: The houses-only town is untouched: both benchmark scenes keep their fingerprints. (A fix to a rule both towns
@@ -869,8 +919,13 @@ its unit and source.
 
 - **BLDG-32** *(v1.19)*: Typed buildings wait for their wind as houses do (Spec 03, Waiting), with the same parts failing at the same steps as when each is looked at
   at every step. A mobile home that rolled is looked at at every step until it has come to rest.
-- **BLDG-33** *(v1.25)*: In 20 small towns nothing that comes off a church's, a school's or an attached shop's wall starts inside the block it stands against: no gutter, glass, brick, parapet or length of wall. Without the rule much does. Nothing is counted lost that a wall never had.
+- **BLDG-33** *(v1.25)*: *(v1.26: a low roof beside a taller block has no parapet there; it runs up to the taller wall.)* In 20 small towns nothing that comes off a church's, a school's or an attached shop's wall starts inside the block it stands against: no gutter, glass, brick, parapet or length of wall. Without the rule much does. Nothing is counted lost that a wall never had.
 
+- **BLDG-34** *(v1.26)*: An old brick building fails as they do: its roof goes a line from side wall to side wall at a time; with the roof on, its walls stand in a wind that throws them down once it is off (100 mph, from all sides: none falls with it, over nine in ten without); no part of it is a frame; and in
+  the wind of an EF4's core, where a framed building of the same size stands, nothing is left of it but a heap: in a steady 190 mph at the building at least nine in ten weak ones are destroyed, in 75 mph none. (That is harder on it than a storm of the same
+  speed, whose figure is a gust 10 m up over open ground: in a steady 90 mph 3 of 60 weak ones and 3 of 60 standard ones are destroyed, in 100 mph 17 and 8.)
+- **BLDG-35** *(v1.26)*: Of two attached old brick buildings, a wall between them is not loaded while the other's stands with its roof or floor on, and is from the next look after that is gone; both roofs gone, neither holds the other. With the calm
+  screen and without it the same parts fail at the same steps.
 - **BLDG-30** *(v1.15)*: Each building DI's table marks its rows "destroyed" from the DOD in this spec's table to the last, and
   no row before; a building counts as destroyed exactly when its own DOD's row is marked, whatever house DOD its wind equals.
 
@@ -920,7 +975,7 @@ its unit and source.
 - Block walls fall as slabs and don't break up where they land. Debris doesn't puncture block walls or
   strip roof covering, and leaves no holes that let wind in, short of broken glass.
 - These buildings release no paper or insulation tufts (Spec 04 v3.2's light tracers).
-- Not covered: small retail and professional buildings (DI 8, 9), motels (6, 7), car dealers and
+- Not covered: small retail buildings (DI 8), professional ones other than old brick (DI 9), motels (6, 7), car dealers and
   garages (13, 14), service station canopies (22), barns (1), towers and light poles (25, 26).
 
 ## Decisions
@@ -1000,9 +1055,15 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 24. **Pushed the whole slide, not just clear of the wall** *(v1.17)*. A piece 0.6 m ahead of a unit that goes 1.2 m would really be pushed 0.6 m. The town's
     engine moves it 1.2 m, and the same rule in both keeps a piece from landing elsewhere for being near a house in detail. The alternative, a slide over
     1.5 s as a house's (Spec 04 v3.9), would push it exactly, and would be the realistic one for both; it changes the town's results and isn't part of this fix.
+25. **Old brick as box buildings on DI 9** *(v1.26)*, not as low-rises with a weaker frame: what fails is the brick and the seat of the joists, and both are what the box rules are about. Of the tables there are, DI 17 is about steel and concrete
+    frames and has no wall that carries a roof; Canada's C-4 (solid masonry houses) is about double brick but of houses, and has its walls down at 152 mph; DI 9 names bearing masonry with a wooden roof and was used for just these buildings in Mayfield, two-story ones too.
+26. **A neighbor holds a wall only while something holds the neighbor** *(v1.26)*. Without any shelter a row's middle fell to a wind along the street that no wall there feels; with shelter as long as the other wall stood, the two walls between
+    roofless shops stood forever, each behind the other.
 
 ## Changelog
 
+- v1.26 (2026-12-30, Phase 16 slice D; the user on the storm over a small town: "The downtown buildings in a small town should not be steel reinforced"): old brick buildings, a type of their own (BLDG-34, 35; decision 25), with DI 9's table. Generated towns' main streets and town halls are
+  of it (Spec 24 v0.46); the mixed town keeps its low-rises, and its runs. In generated towns a low roof beside a taller block has no parapet there (BLDG-33). **Cost:** under Cost. Approved.
 - v1.25 (2026-12-30, Phase 16 slice D): blocks that stand right against each other (generated towns; "Buildings of several blocks", BLDG-33): a wall another stands behind has no glass, gutter or brick there, and with its parapet falls into its own building. Before, they
   started inside the neighbor: two EF4 passes in thirteen had a steeple's gutter come out through the nave's gable, and a low shop's parapet began inside the taller one next door. **Cost:** none in the physics step: worked out when a tile is laid and a building made. Approved.
 - v1.24 (2026-12-30, Phase 16 slice D): entry doors where walks lead to a building of a generated town (Spec 24, TOWN-54; BLDG-01), as a simplification: drawn only. The hand-made towns have none. **Cost:** none in the physics step. Approved.

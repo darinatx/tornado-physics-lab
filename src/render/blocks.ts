@@ -9,10 +9,10 @@ import * as THREE from "three";
 import { BLOCK_TYPES, ENTRY } from "../config/blockTypes";
 import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
 import { bayOpening, FLOOR_T } from "../core/blocks/contact";
-import { blockColumns, blockToWorld } from "../core/blocks/layout";
+import { blockColumns, blockToWorld, glassOf } from "../core/blocks/layout";
 import { BLOCK_ROOF_COLOR, blockWallColor, canopyY, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
-import { BAY, CELL } from "../core/blocks/types";
+import { BAY, CELL, noParapet } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { unitBox } from "../core/blocks/unit";
 import { CellDraws, inCells } from "./cellDraws";
@@ -69,12 +69,15 @@ export const BLOCK_COLORS = {
   entryPlain: 0x5d6469,
   entryFrame: 0xe8e5dd,
   entryMetal: 0xaeb3b6,
+  /** An old main street's cornices, and the stone over its windows (Spec 22 v1.26). */
+  cornice: [0xd9d2c0, 0x4a4f45, 0x6a4b3a, 0xcfc8b8, 0x39434a],
+  lintel: 0xcbc3b2,
   /** Sign bands, one per building or shop. */
   trim: [0x7a3b34, 0x35566e, 0x4f6b4a, 0x8a6a35, 0x5c4a6b, 0x3f4449],
 } as const;
 
 /** Thicknesses (m) that only matter to the eye. */
-const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, tall: 0.45, beam: [0.25, 0.4], truss: [0.05, 0.25], fascia: 0.22 } as const;
+const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, tall: 0.45, beam: [0.25, 0.4], truss: [0.05, 0.25], fascia: 0.22, cornice: [0.3, 0.45], sign: 0.6 } as const;
 /** An entry door's thickness as drawn (m); it stands out from its wall by a few centimeters. */
 const ENTRY_T = 0.1;
 /** A mobile home's piers: spacing along it, and plan size (m). */
@@ -94,7 +97,7 @@ const OPEN_GIRTS = 2;
 /** Boxes a building can need at most (fixed by its layout). */
 export function blockSlots(b: BlockBuilding): number {
   let n = 1; // floor
-  for (const w of b.bays) n += (w.glass ? (windowed(b) ? 4 : 5) : w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0);
+  for (const w of b.bays) n += (w.glass ? (windowed(b) ? 4 : 5) : w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0) + (BLOCK_TYPES[b.type].timber ? 1 : 0);
   const lid = b.nx * b.nz;
   // (A framed building's floors are one box each; beams tie its columns together under the roof.)
   n += BLOCK_TYPES[b.type].family === "framed" ? lid * OPEN_JOISTS + b.stories - 1 + b.nx + b.nz + 2 : b.cells.length * OPEN_JOISTS;
@@ -176,7 +179,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
   const dod = equivalentHouseDod(b.di, b.dod);
   const tint = damageColors && dod > 0 ? DOD_COLORS[dod]! : null;
   const wall = tint ?? blockWallColor(b);
-  const wood = t.walls === "wood" || t.di === "C-3";
+  const wood = t.walls === "wood" || t.di === "C-3" || !!t.timber;
   const framed = t.family === "framed";
   const shop = t.di === 10 || t.di === 12;
   const skin = veneerColor(b);
@@ -261,12 +264,21 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       }
     } else if (metal && frameUp(i)) for (let k = 1; k <= OPEN_GIRTS; k++) on(0, (k * b.height) / (OPEN_GIRTS + 1), -0.15, w.len, T.girt[1], T.girt[0], BLOCK_COLORS.joist);
     const top = b.height + t.parapet;
-    if (t.parapet > 0 && !w.story && !(st & BAY.parapet)) on(0, b.height + t.parapet / 2, -t.wallThickness / 2, w.len, t.parapet, t.wallThickness, t.veneerWeight && !tint ? skin : wall);
+    if (t.parapet > 0 && !w.story && !noParapet(w, st)) on(0, b.height + t.parapet / 2, -t.wallThickness / 2, w.len, t.parapet, t.wallThickness, t.veneerWeight && !tint ? skin : wall);
     if (t.unit) {
       if (!(st & BAY.trim)) on(0, b.floorY / 2, -0.02, w.len, b.floorY, 0.04, BLOCK_COLORS.skirting);
+    } else if (t.timber) {
+      // A cornice along the front, a stone coping on the other walls, stone over each window and a shop's sign over its glass.
+      if (!w.story && !(st & (BAY.trim | BAY.wall)) && !((w.inner ?? 0) & BAY.trim)) {
+        if (w.face === 3) on(0, top - T.cornice[1] / 2, T.cornice[0] / 2, w.len, T.cornice[1], T.cornice[0], BLOCK_COLORS.cornice[b.id % BLOCK_COLORS.cornice.length]!);
+        else on(0, top - T.fascia / 4, T.trim / 2, w.len, T.fascia / 2, T.trim, BLOCK_COLORS.lintel);
+      }
+      const o = st & BAY.wall ? null : bayOpening(b, i);
+      if (o && glassOf(t, w.face, w.story === b.stories - 1, b.plain) === t.shopFront) on(0, o.y1 + T.sign / 2 + 0.05, T.trim / 2, w.len, T.sign, T.trim, BLOCK_COLORS.trim[b.id % BLOCK_COLORS.trim.length]!);
+      else if (o) on(0, o.y1 + 0.1, T.trim / 4, o.half * 2 + 0.3, 0.2, T.trim / 2, BLOCK_COLORS.lintel);
     } else if (wood || framed || t.veneerWeight) {
       if (!w.story && !(st & (BAY.trim | BAY.wall)) && !(b.rise > 0 && n.x)) on(0, top - T.fascia / 2, T.trim / 2, w.len, T.fascia, T.trim, BLOCK_COLORS.fascia);
-    } else if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && st & BAY.parapet)) {
+    } else if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && noParapet(w, st))) {
       const sign = BLOCK_COLORS.trim[(b.id + (t.shopBays ? w.room : 0)) % BLOCK_COLORS.trim.length]!;
       on(0, top - T.trimHigh / 2, T.trim / 2, w.len, T.trimHigh, T.trim, sign);
     }
@@ -336,6 +348,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       for (let k = 0; k < OPEN_JOISTS; k++) {
         const f = (k + 0.5) / OPEN_JOISTS - 0.5;
         if (metal) box(c.x, b.height - T.purlin[1] / 2, c.z + f * cd, cw, T.purlin[1], T.purlin[0], BLOCK_COLORS.joist);
+        else if (t.timber) box(c.x, b.height - T.truss[1] / 2, c.z + f * cd, cw, T.truss[1], T.truss[0], BLOCK_COLORS.truss);
         else box(c.x + f * cw, b.height - T.joist[1] / 2, c.z, T.joist[0], T.joist[1], cd, BLOCK_COLORS.joist);
       }
     } else {

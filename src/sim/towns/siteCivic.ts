@@ -45,7 +45,7 @@ export function hallSite(r: Draws, p: Place): Site {
   const w = 2 * L.side + width + 2 + L.shedWalk + MODULE;
   const x0 = -w / 2 + L.side;
   const s = new Draft(r, w, Math.max(lawn + depth, L.lawn + needs * 1.6 + 4) + r.in(L.side, 9), 15);
-  s.stand("lowRise", p.id, x0 + width / 2, lawn + depth / 2, FACE.road, { width, depth, stories });
+  s.stand("oldBrick", p.id, x0 + width / 2, lawn + depth / 2, FACE.road, { width, depth, stories, plain: true });
   const lot = x0 + width + 2;
   const end = sideLot(s, lot, needs, [0.6, 0.6], L.shedWalk);
   // Along its front from the cars to the doors in its middle.

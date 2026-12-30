@@ -13,7 +13,7 @@ import type { EnvelopeHit, Extent, Plane } from "../impact/envelope";
 import { canPerforate, componentThreshold, drawThreshold, impulseForce } from "../impact/impact";
 import type { Missile } from "../impact/impact";
 import type { Vec3 } from "../math/vec";
-import { BAY, CELL } from "./types";
+import { BAY, CELL, noParapet } from "./types";
 import type { BlockBuilding, BlockImpact, BlockSurface } from "./types";
 
 export type BlockHit = Omit<EnvelopeHit<BlockSurface>, "plane"> & { plane: number };
@@ -112,7 +112,7 @@ export function bayOpening(b: BlockBuilding, i: number): { half: number; y0: num
   const w = b.bays[i]!;
   const t = BLOCK_TYPES[b.type];
   if (w.glass) {
-    const g = glassOf(t, w.face, w.story === b.stories - 1);
+    const g = glassOf(t, w.face, w.story === b.stories - 1, b.plain);
     const sill = w.y0 + (g.sill ?? GLASS_SILL);
     return { half: w.glassArea / g.height / 2, y0: sill, y1: sill + g.height };
   }
@@ -156,7 +156,7 @@ export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockS
 export function blockPlaneOpen(b: BlockBuilding, plane: number, l: Vec3): boolean {
   if (b.rolledAt >= 0) return true;
   if (plane < PARAPET_PLANE) return blockSurfaceAt(b, plane, l).kind === "opening";
-  if (plane < SPIRE_PLANE) return (b.bayState[bayAt(b, plane - PARAPET_PLANE, l)]! & BAY.parapet) !== 0;
+  if (plane < SPIRE_PLANE) return standsNot(b, bayAt(b, plane - PARAPET_PLANE, l));
   if (plane < FLOOR_PLANE) return b.spireDown;
   if (plane >= CROSS_PLANE) return !!b.crossDown[plane - CROSS_PLANE];
   // A floor: the lid nearest its height.
@@ -164,6 +164,9 @@ export function blockPlaneOpen(b: BlockBuilding, plane: number, l: Vec3): boolea
   const story = b.stories - Math.round((l.y - b.floorY) / b.storyHeight);
   return story < 1 || story >= b.stories || (b.cellState[story * b.nx * b.nz + planCell(b, l.x, l.z)]! & CELL.roof) !== 0;
 }
+
+/** Is there no parapet over this bay? */
+const standsNot = (b: BlockBuilding, i: number): boolean => noParapet(b.bays[i]!, b.bayState[i]!);
 
 /** The first thin plate (parapet, wall between shops, floor) a step runs into before `tMax`. */
 function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Extent): BlockHit | null {
@@ -177,22 +180,24 @@ function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Ex
   const d = { x: e.x - a.x, y: e.y - a.y, z: e.z - a.z };
   let best: BlockHit | null = null;
   const half = t.wallThickness / 2;
-  // `at`: the wall's plane along local axis `ax`; `stands`: is it there at that point?
-  const test = (ax: "x" | "z", at: number, plane: number, stands: (l: Vec3) => BlockSurface | null) => {
+  // `at`: the wall's plane along local axis `ax`; `stands`: is it there at that point? `flush`: its outer face, on this
+  // side of the plane, lies in the plane itself, and all of its thickness behind it.
+  const test = (ax: "x" | "z", at: number, plane: number, stands: (l: Vec3) => BlockSurface | null, flush = 0) => {
     const side = a[ax] >= at ? 1 : -1;
+    const face = half - side * flush * half;
     if (d[ax] * side >= 0) return;
     const n: Vec3 = { x: ax === "x" ? side : 0, y: 0, z: ax === "z" ? side : 0 };
     const nw = dirToWorld(b, n);
     // Where its box touches, and (a long or steeply falling piece can touch clear of the wall's
     // edge and still cross it) where its center gets there, or, falling onto its top edge, to its
     // middle.
-    for (const reach of ext ? [ext(nw), 0, -half] : [0, -half]) {
-      const k = Math.max((at + side * (half + reach) - a[ax]) / d[ax], 0);
+    for (const reach of ext ? [ext(nw), 0, -face] : [0, -face]) {
+      const k = Math.max((at + side * (face + reach) - a[ax]) / d[ax], 0);
       if (k > 1 || k >= tMax || (best && k >= best.t)) return;
       const l = { x: a.x + d.x * k, y: a.y + d.y * k, z: a.z + d.z * k };
       const s = stands(l);
       if (!s) continue;
-      l[ax] = at + side * half;
+      l[ax] = at + side * face;
       best = { t: k, entering: true, plane, point: pointToWorld(b, l), normal: nw, local: l, surface: s };
       return;
     }
@@ -204,11 +209,15 @@ function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Ex
       const along = ax === "x" ? "z" : "x";
       const size = ax === "x" ? b.width : b.depth;
       const span = (ax === "x" ? b.depth : b.width) / 2;
-      test(ax, ((n.x + n.z) * size) / 2, PARAPET_PLANE + face, (l) => {
+      const out = n.x + n.z;
+      // (Where another block stands against it, inside its own outline, as it is drawn: a plate about the outline
+      // would reach into the neighbor, and set what touches it down in there.)
+      const flush = b.beside && b.bays.some((w) => w.face === face && ((w.inner ?? 0) & BAY.wall) !== 0) ? out : 0;
+      test(ax, (out * size) / 2, PARAPET_PLANE + face, (l) => {
         if (l.y <= b.height || l.y >= b.height + t.parapet || Math.abs(l[along]) > span) return null;
         const i = bayAt(b, face, l);
-        return b.bayState[i]! & BAY.parapet ? null : { kind: "parapet", index: i };
-      });
+        return standsNot(b, i) ? null : { kind: "parapet", index: i };
+      }, flush);
     }
   if (b.crossWalls.length && lo < b.height) {
     // (Of the stories the step passes only.)
@@ -525,9 +534,10 @@ export function resolveBlockImpact(b: BlockBuilding, s: BlockSurface, m: Missile
     }
   }
   if (withForce && (s.kind === "glass" || s.kind === "door" || s.kind === "wall")) q.force = impulseForce(m, vn);
-  const walls = BLOCK_TYPES[b.type].walls;
-  const steel = s.kind === "door" || (s.kind === "roof" && walls !== "wood") || (s.kind === "wall" && walls === "metal");
-  const wood = walls === "wood" && (s.kind === "wall" || s.kind === "roof");
+  const { walls, timber } = BLOCK_TYPES[b.type];
+  const boards = walls === "wood" || timber;
+  const steel = s.kind === "door" || (s.kind === "roof" && !boards) || (s.kind === "wall" && walls === "metal");
+  const wood = (boards && s.kind === "roof") || (walls === "wood" && s.kind === "wall");
   const lodges = (steel || wood) && canPerforate(m) && 0.5 * m.mass * vn * vn > drawThreshold(IMPACT.perforate[steel ? "garage" : s.kind === "roof" ? "roof" : "wall"], rng);
   return { impact: q.force > 0 ? q : null, response: lodges ? "lodge" : "bounce" };
 }

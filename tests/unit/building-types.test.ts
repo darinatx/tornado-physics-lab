@@ -6,7 +6,7 @@ import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
 import { bayOpening } from "../../src/core/blocks/contact";
 import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, createBlocks, faceCos, rateBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { bayCenter, bayCounts, blockColumns, blockToWorld, buildingSpecs, entryPlace, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
+import { bayCenter, bayCounts, blockColumns, blockToWorld, buildingSpecs, entryPlace, randomBlockSpec, unbracedRoof, withBeside, worldToBlock } from "../../src/core/blocks/layout";
 import { bayCapacity, frameCapacity, frameLoad, frameShear, pFree, pTop, roofUplift, roomCpi, roomOpenings } from "../../src/core/blocks/loads";
 import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, buildingLosses, destroyedFrom, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
@@ -378,6 +378,8 @@ describe("Spec 22 — building types", () => {
       const r = DAMAGE_INDICATORS[di].rows[d - 1]!;
       return [r.expected, r.lower, r.upper];
     };
+    expect(row(9, 7)).toEqual([124, 105, 145]);
+    expect(row(9, 9)).toEqual([157, 148, 200]);
     expect(row(10, 7)).toEqual([122, 103, 143]);
     expect(row(12, 5)).toEqual([134, 114, 157]);
     expect(row(21, 4)).toEqual([117, 96, 135]);
@@ -420,7 +422,7 @@ describe("Spec 22 — building types", () => {
 
   test("BLDG-10: a strong building's broken glass is rated at the expected value (v1.4, v1.7)", () => {
     // Stores, both kinds of school, a double-wide's, offices and the hospital (v1.11).
-    const glazed: readonly (readonly [DiId, number])[] = [[4, 4], [10, 3], [11, 3], [15, 3], [16, 3], [17, 4], [18, 5], [19, 4], [20, 4]];
+    const glazed: readonly (readonly [DiId, number])[] = [[4, 4], [9, 3], [10, 3], [11, 3], [15, 3], [16, 3], [17, 4], [18, 5], [19, 4], [20, 4]];
     for (const [di, d] of glazed) {
       const r = DAMAGE_INDICATORS[di].rows[d - 1]!;
       expect(r.text).toMatch(/^Broken/);
@@ -532,8 +534,15 @@ describe("Spec 22 — building types", () => {
             expect(unbracedRoof(b)).toEqual([]);
             if (b.roofDown > 0 && b.roofDown < b.nx * b.nz) partly++;
             // joists from wall to wall: a line of cells goes whole
-            if (!BLOCK_TYPES[type].columns && !BLOCK_TYPES[type].innerWalls)
-              for (let ix = 0; ix < b.nx; ix++) expect(new Set(b.cells.flatMap((c, i) => (c.ix === ix ? [b.cellState[i]! & CELL.roof] : []))).size).toBe(1);
+            if (!BLOCK_TYPES[type].columns && !BLOCK_TYPES[type].innerWalls) {
+              // (Of an old brick building from side to side, and its floors as well.)
+              const lines = new Map<string, Set<number>>();
+              b.cells.forEach((c, i) => {
+                const key = `${c.story} ${BLOCK_TYPES[type].bearing.includes(1) ? c.ix : c.iz}`;
+                lines.set(key, (lines.get(key) ?? new Set()).add(b.cellState[i]! & CELL.roof));
+              });
+              for (const [key, states] of lines) expect(states.size, `${type} ${seed} at ${mph} mph, line ${key}`).toBe(1);
+            }
           }
         }
         fell += recs.filter((r) => r.part === "roof" && r.with === "wall").length;
@@ -648,6 +657,131 @@ describe("Spec 22 — building types", () => {
       blockRamp(b, Math.PI / 2, 30, 280, (r) => (r.part === "slide" || r.part === "roll") && (mph = Math.min(mph, r.time)));
       return mph;
     };
+  });
+
+  const steady = (list: readonly BlockBuilding[], mph: number, dir: number, t: number, onFail?: (b: BlockBuilding, r: BlockFailure) => void) => {
+    for (const b of list) updateBlockBuilding(b, uniformWind(b, mphToMs(mph), dir), 0, 10, t, onFail && ((r) => onFail(b, r)));
+  };
+
+  test("BLDG-34: an old brick building loses its roof a line from side wall to side wall at a time, then its walls, and at an EF4's wind all of it", () => {
+    const strong = only("oldBrick", {});
+    const b = make("oldBrick", 4, strong);
+    expect([b.frames.length, b.crossWalls.length, blockColumns(b).length, b.total.frame]).toEqual([0, 0, 0, 0]);
+    for (const w of b.bays) expect(w.bearing).toBe(w.face % 2 === 0);
+    // One cell of the roof made weak: its line goes, and no other.
+    const line = Math.floor(b.nz / 2);
+    b.capRoof[line * b.nx + 1] = 100;
+    b.screen = blockScreen(b);
+    steady([b], 90, 0.4, 0);
+    expect(b.cells.map((c, i) => (b.cellState[i]! & CELL.roof ? c.iz : -1)).filter((z) => z >= 0)).toEqual(Array(b.nx).fill(line));
+    for (let seed = 1; seed <= 20; seed++) {
+      // With roof and floors on, its walls stand in 100 mph; with them off, they come down in it.
+      const walls = (off: boolean) => {
+        const h = make("oldBrick", seed, only("oldBrick", { wall: BLOCK_CAPACITY.oldBrick.wall! }), 0, "weak");
+        if (off) h.cellState.fill(CELL_GONE);
+        h.screen = blockScreen(h);
+        for (let k = 0; k < 8; k++) steady([h], 100, (k * Math.PI) / 4, k);
+        return h.lost.wall / h.bays.length;
+      };
+      expect(walls(false)).toBe(0);
+      expect(walls(true)).toBeGreaterThan(0.9);
+    }
+    // The storm's core takes them down to a heap, floors and all; a low-rise of the same size keeps its floors and frame. A steady 75 mph destroys none.
+    let [heaps, whole] = [0, 0];
+    for (let seed = 1; seed <= 40; seed++) {
+      const at = (mph: number, type: BlockTypeId = "oldBrick") => {
+        const spec = { ...randomBlockSpec("oldBrick", 0, createRng(seed), 0, 0, 0, "weak"), type };
+        const h = createBlockBuilding(spec);
+        for (let v = 40; v <= mph; v += 5) steady([h], v, seed, v);
+        return h;
+      };
+      const h = at(190);
+      if (h.dod === 9) heaps++;
+      if (h.bayState.every((x) => x & BAY.wall) && h.cellState.every((x) => x & CELL.roof)) whole++;
+      expect(isDestroyed(9, at(75).dod)).toBe(false);
+      const steel = at(190, "lowRise");
+      expect(steel.cells.every((c, i) => !c.story || !(steel.cellState[i]! & CELL.roof))).toBe(true);
+    }
+    expect(heaps).toBeGreaterThanOrEqual(36);
+    expect(whole).toBeGreaterThan(30);
+  });
+
+  test("BLDG-34: a town hall of old brick has windows along its front, not a shop's glass", () => {
+    const spec = { ...randomBlockSpec("oldBrick", 0, createRng(3)), stories: 2 };
+    const [shop, hall] = [createBlockBuilding(spec), createBlockBuilding({ ...spec, plain: true })];
+    const front = (b: BlockBuilding) => b.bays.findIndex((w) => w.face === 3 && w.story === 1);
+    const high = (b: BlockBuilding, i: number) => bayOpening(b, i)!.y1 - bayOpening(b, i)!.y0;
+    expect(high(shop, front(shop))).toBe(BLOCK_TYPES.oldBrick.shopFront!.height);
+    expect(high(hall, front(hall))).toBeCloseTo(BLOCK_TYPES.oldBrick.glass.height, 9);
+    // Nothing else differs.
+    shop.bays.forEach((w, i) => w.face !== 3 && expect(bayOpening(hall, i)).toEqual(bayOpening(shop, i)));
+  });
+
+  /** So many old shops wall to wall along X, from left to right, each knowing what stands against it. */
+  const shopRow = (n: number, stories: readonly number[] = [2], seed = 1): BlockBuilding[] =>
+    createBlocks(withBeside(Array.from({ length: n }, (_, k) => ({ ...randomBlockSpec("oldBrick", k, createRng(seed + k), 12.05 * k, 12, 0, "weak"), width: 12, depth: 24, stories: stories[k % stories.length]! }))));
+  /** Only its walls can break. */
+  const wallsOnly = (b: BlockBuilding, unbreakable = false) => {
+    for (const cap of [b.capRoof, b.capDeck, b.capCover, b.capGlass, b.capParapet, b.capTrim]) cap.fill(1e12);
+    if (unbreakable) b.capWall.fill(1e12);
+    b.screen = blockScreen(b);
+  };
+  const between = (b: BlockBuilding) => b.bays.flatMap((w, i) => ((w.inner ?? 0) & BAY.wall ? [i] : []));
+
+  test("BLDG-35: a wall between two old shops isn't loaded while the neighbor's stands with its floor or roof on, and is once that is gone", () => {
+    const [a, b] = shopRow(2) as [BlockBuilding, BlockBuilding];
+    wallsOnly(a, true);
+    wallsOnly(b);
+    const mid = between(b);
+    expect(mid.length).toBe(b.stories * b.nz);
+    expect(new Set(mid.map((i) => b.bays[i]!.face))).toEqual(new Set([2]));
+    const held = () => mid.filter((i) => !(b.bayState[i]! & BAY.wall)).length;
+    // (Its own floors and roof off, so that the wall has nothing else to stand by.)
+    b.cellState.fill(CELL_GONE);
+    b.screen = blockScreen(b);
+    for (let k = 0; k < 16; k++) steady([a, b], 180, (k * Math.PI) / 8, k);
+    expect(b.lost.wall).toBe(b.bays.length - mid.length);
+    expect(held()).toBe(mid.length);
+    // The neighbor's top floor gone: what stood against that story falls at the next look, what is below stays.
+    a.cellState.fill(CELL_GONE, 0, a.nx * a.nz);
+    steady([a, b], 180, 0, 20);
+    steady([a, b], 180, Math.PI, 21);
+    expect(mid.filter((i) => b.bays[i]!.story === 0).every((i) => b.bayState[i]! & BAY.wall)).toBe(true);
+    expect(held()).toBe(b.nz);
+    // And the rest of it.
+    a.bayState.fill(BAY_GONE);
+    steady([a, b], 180, 0, 22);
+    steady([a, b], 180, Math.PI, 23);
+    expect(held()).toBe(0);
+  });
+
+  test("BLDG-35: two walls whose roofs are both gone don't hold each other up; a taller shop's wall above its neighbor's roof is an outside wall", () => {
+    const pair = shopRow(2, [1]);
+    for (const b of pair) {
+      wallsOnly(b);
+      b.cellState.fill(CELL_GONE);
+      b.screen = blockScreen(b);
+    }
+    for (let k = 0; k < 8; k++) steady(pair, 90, (k * Math.PI) / 4, k);
+    for (const b of pair) expect(b.bayState.every((x) => x & BAY.wall)).toBe(true);
+    const [low, tall] = shopRow(2, [1, 2]) as [BlockBuilding, BlockBuilding];
+    const over = tall.bays.flatMap((w, i) => (w.face === 2 ? [i] : []));
+    expect(over.map((i) => !!tall.leans?.[i])).toEqual(over.map((i) => tall.bays[i]!.story === 1));
+    expect(low.leans!.filter(Boolean).length).toBe(low.nz);
+  });
+
+  test("BLDG-35: with the calm screen and without it a row of old shops loses the same parts at the same steps", () => {
+    const run = (calm: boolean) => {
+      BLOCK_CALM.on = calm;
+      const row = shopRow(5, [2, 1, 3], 7);
+      const out: string[] = [];
+      let t = 0;
+      for (let mph = 60; mph <= 180; mph += 4) steady(row, mph, 0.2 + mph / 40, t++, (b, r) => out.push(`${t} ${b.id} ${r.part} ${r.index} ${r.with ?? ""}`));
+      return out;
+    };
+    const [on, off] = [run(true), run(false)];
+    expect(on.length).toBeGreaterThan(400);
+    expect(on).toEqual(off);
   });
 
   test("BLDG-19: apartments fail from the top story down; no story's walls stand on a fallen story", () => {
@@ -901,7 +1035,7 @@ describe("Spec 22 — building types", () => {
   });
 
   test("BLDG-30: destroyed on its own table: from the spec's DOD to the last, whatever house DOD its wind equals", () => {
-    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6 };
+    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 9: 8, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6 };
     for (const [id, di] of Object.entries(DAMAGE_INDICATORS)) {
       const key = (id === "C-3" ? id : Number(id)) as DiId;
       // Poles aren't buildings.

@@ -36,7 +36,7 @@ export interface BlockPiece {
 export const BLOCK_WALL_COLOR: Record<BlockBuilding["type"], number> = {
   stripMall: 0xcdb99a, bigBox: 0xc9c3b6, warehouse: 0xd3d2cd, metalBuilding: 0x9fb0bb,
   singleWide: 0xd9dcd6, doubleWide: 0xcfd6d2, apartments: 0xc2b59b, schoolWing: 0xb9b2a4, schoolGym: 0xb9b2a4, churchNave: 0xa9563f, churchSteeple: 0xa9563f,
-  lowRise: 0xa35f48, midRise: 0xc4bcae, highRise: 0x5f7484, hospitalMain: 0xbfa65e, hospitalWing: 0xbfa65e, highWing: 0xb9b2a4, highGym: 0xb9b2a4, auditorium: 0xb9b2a4, mallHall: 0xbfa65e, mallAnchor: 0xbfa65e, penthouse: 0x9aa3a8,
+  lowRise: 0xa35f48, midRise: 0xc4bcae, highRise: 0x5f7484, hospitalMain: 0xbfa65e, hospitalWing: 0xbfa65e, highWing: 0xb9b2a4, highGym: 0xb9b2a4, auditorium: 0xb9b2a4, mallHall: 0xbfa65e, mallAnchor: 0xbfa65e, penthouse: 0x9aa3a8, oldBrick: 0x8c4a38,
 };
 
 /** Homes and apartments aren't all one color: a few, by building. */
@@ -44,6 +44,8 @@ const WALL_COLORS: Partial<Record<BlockBuilding["type"], readonly number[]>> = {
   singleWide: [0xe3e1d8, 0xc9d3cf, 0xd8c9ad, 0xb7c4cf, 0xcfd0b8, 0xd9d4cb],
   doubleWide: [0xd9d4c4, 0xbfcbd2, 0xc7cdb4, 0xd9cdb9],
   apartments: [0xc2b59b, 0xb8a58c, 0xa9b0ab, 0xc9bfae],
+  // Reds and browns, a buff one, and some painted long ago.
+  oldBrick: [0x8c4a38, 0x7a3f33, 0x9d5b42, 0x6e4236, 0xb08a64, 0x94503c, 0xb9ab95, 0x83493a, 0x7f8a8c],
   lowRise: [0xa35f48, 0x8f4a3a, 0xc2a37e, 0xb9b0a2, 0x9b6a50, 0xd0c4ae, 0x7d5546],
   midRise: [0xc4bcae, 0xa6614c, 0x9fa8ac, 0xd3cbb9],
   highRise: [0x5f7484, 0x8a8f8e, 0x4e5f6b],
@@ -57,7 +59,7 @@ export const blockWallColor = (b: Pick<BlockBuilding, "type" | "id">): number =>
 export const BLOCK_ROOF_COLOR: Record<BlockBuilding["type"], number> = {
   stripMall: 0xd8d6cf, bigBox: 0xe2e0da, warehouse: 0xdad8d2, metalBuilding: 0xb4bec4,
   singleWide: 0xb9bcbb, doubleWide: 0x6f6a66, apartments: 0x5f5a57, schoolWing: 0xd9d7d1, schoolGym: 0xd9d7d1, churchNave: 0x4c4d52, churchSteeple: 0x4c4d52,
-  lowRise: 0xc9c6be, midRise: 0xc2c0b9, highRise: 0xb7b6b1, hospitalMain: 0xd2d0c9, hospitalWing: 0xd2d0c9, highWing: 0xd9d7d1, highGym: 0xd9d7d1, auditorium: 0xd9d7d1, mallHall: 0xdedcd5, mallAnchor: 0xdedcd5, penthouse: 0xbdbcb7,
+  lowRise: 0xc9c6be, midRise: 0xc2c0b9, highRise: 0xb7b6b1, hospitalMain: 0xd2d0c9, hospitalWing: 0xd2d0c9, highWing: 0xd9d7d1, highGym: 0xd9d7d1, auditorium: 0xd9d7d1, mallHall: 0xdedcd5, mallAnchor: 0xdedcd5, penthouse: 0xbdbcb7, oldBrick: 0x6d6963,
 };
 
 /** Joists (purlins) drawn across an open roof cell, and released when they go. */
@@ -90,7 +92,7 @@ const UP: Vec3 = { x: 0, y: 1, z: 0 };
 /** Roofs of wood sheathing under shingles, on wood trusses. */
 const woodRoof = (b: Pick<BlockBuilding, "type">): boolean => {
   const t = BLOCK_TYPES[b.type];
-  return t.walls === "wood" || !!t.pitch || !!t.spire;
+  return t.walls === "wood" || !!t.pitch || !!t.spire || !!t.timber;
 };
 const deckMass = (b: BlockBuilding): number => (woodRoof(b) ? BLOCK_MASS.osb : BLOCK_MASS.deck);
 
@@ -188,7 +190,7 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
      *  above the roof's (or floor's) surface at its middle. */
     const sections = (kind: DebrisKind, label: string, thick: number, off: number, color = roof) => {
       const wide = lx >= lz;
-      const n = lx * lz < WHOLE || kind === "floorSection" ? 1 : SECTIONS;
+      const n = lx * lz < WHOLE || kind === "floorSection" || t.timber ? 1 : SECTIONS;
       const step = (wide ? lx : lz) / n;
       const sx = wide ? step : lx;
       const sz = (wide ? lz : step) * long;
@@ -214,7 +216,11 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       const def = compact(k.label, k.dims[0], k.dims[1], k.dims[2], mass);
       out.push({ kind: "rooftopUnit", def, represents: 1, color: DEBRIS_COLORS.rooftopUnit!, pos: { x: c.x, y: b.height + k.dims[2] / 2 + 0.1, z: c.z }, along: { x: 1, y: 0, z: 0 }, normal: UP, lifted: false });
     } else if (decked) sections("roofPanel", "Roof section", THICK.roof, -THICK.roof);
-    else {
+    else if (t.timber) {
+      // Bare joists from side wall to side wall.
+      const def = rod("Wooden joist", less(lx), 0.3, 0.05, mass / OPEN_JOISTS);
+      for (let k = 0; k < OPEN_JOISTS; k++) out.push({ kind: "rafter", def, represents: 1, color: DEBRIS_COLORS.rafter!, pos: { x: c.x, y: eave - 0.15, z: c.z + ((k + 0.5) / OPEN_JOISTS - 0.5) * lz }, along: { x: 1, y: 0, z: 0 }, normal, lifted });
+    } else {
       // Bare joists or trusses front to back; a metal building's purlins along it, over the frames.
       const metal = b.frames.length > 0;
       const len = metal ? lx : lz * long;
@@ -292,6 +298,11 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       break;
     case "parapet": {
       const d = inward ? -1 : 1;
+      // (Of old brick it falls to bits.)
+      if (t.timber) {
+        share("brick", 4, mass, () => at(spread(w.len / 2), b.height + rng() * t.parapet, d * (t.wallThickness / 2 + 0.15)), along, n, false, wallColor);
+        break;
+      }
       const def = sheet("Parapet section", d < 0 ? between(b, w.len) : less(w.len), t.parapet, t.wallThickness, mass);
       out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, b.height + t.parapet / 2 + 0.02, d * (t.wallThickness + CLEAR)), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.parapet } });
       break;
@@ -330,7 +341,10 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       // (A curtain wall's comes off a panel at a time.)
       const k = t.family === "framed" && t.walls === "metal" ? SECTIONS : 1;
       const step = w.len / k;
-      const def = sheet(t.panelLabel ?? WALL_LABEL[t.walls], d < 0 ? between(b, step) : less(step), h, t.wallThickness, mass / k);
+      // (Old brick sheds its outer wythe, loose: lime mortar holds little together.)
+      const loose = t.timber ? LOOSE_WYTHE : 0;
+      if (loose) share("brick", 3, loose * mass, () => at(spread(w.len / 2), w.y0 + rng() * h, d < 0 ? -t.wallThickness - 0.15 : 0.15), along, n, false, wallColor);
+      const def = sheet(t.panelLabel ?? WALL_LABEL[t.walls], d < 0 ? between(b, step) : less(step), h, (1 - loose) * t.wallThickness, ((1 - loose) * mass) / k);
       for (let i = 0; i < k; i++)
         out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at((i + 0.5 - k / 2) * step, w.y0 + h / 2 + 0.02, off), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h } });
     }
@@ -338,6 +352,8 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
   return out;
 }
 
+/** The share of an old brick wall that comes off it in loose pieces: one wythe of three. */
+const LOOSE_WYTHE = 1 / 3;
 const WALL_LABEL = { block: "Block wall section", concrete: "Concrete wall panel", metal: "Metal wall panels", wood: "Wood wall section" } as const;
 /** Thickness of an inside wall of steel studs and gypsum board (m). */
 export const PARTITION_T = 0.12;

@@ -191,7 +191,7 @@ export function mainStreetSite(r: Draws, p: Place, w: number, ends: readonly [bo
     s.walk(way - L.wayHalf - 2 * H, M.walk, way - L.wayHalf, lot - 2 * H);
     s.fill("asphalt", way - L.wayHalf, M.walk, way + L.wayHalf, lot);
   }
-  shops.forEach((q, k) => s.stand("lowRise", p.id + k, q.x, M.walk + q.depth / 2, FACE.road, { width: q.width, depth: q.depth, stories: q.stories }));
+  shops.forEach((q, k) => s.stand("oldBrick", p.id + k, q.x, M.walk + q.depth / 2, FACE.road, { width: q.width, depth: q.depth, stories: q.stories }));
   // The sidewalk before them, up to the drive on both sides, and round the corners as far as their walls go or the lot.
   if (side) s.walk(-w / 2, 0, w / 2, M.walk);
   else {

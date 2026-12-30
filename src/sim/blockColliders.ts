@@ -12,7 +12,7 @@ import { BLOCK_TYPES } from "../config/blockTypes";
 import { bayOpening, CROSS_PLANE, FLOOR_PLANE, FLOOR_T, PARAPET_PLANE, ROOF_PLANE, SPIRE_PLANE } from "../core/blocks/contact";
 import { createBlocks } from "../core/blocks/damage";
 import { bayCenter, blockToWorld } from "../core/blocks/layout";
-import { BAY, CELL } from "../core/blocks/types";
+import { BAY, CELL, noParapet } from "../core/blocks/types";
 import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import { faceTangent } from "../core/damage/layout";
 import { mixedTownPlan } from "./mixedTown";
@@ -208,7 +208,14 @@ export class BlockColliders {
       const L = w.len / 2;
       if (run > 1) {
         part(-L, L + (run - 1) * w.len, w.y0, w.y0 + b.storyHeight);
-        if (T.parapet > 0 && !w.story) part(-L, L + (run - 1) * w.len, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
+        if (T.parapet > 0 && !w.story) {
+          const bare = (k: number) => noParapet(b.bays[i + k]!, 0);
+          for (let k = 0, n = 1; k < run; k += n, n = 1) {
+            if (bare(k)) continue;
+            while (k + n < run && !bare(k + n)) n++;
+            part(-L + k * w.len, L + (k + n - 1) * w.len, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
+          }
+        }
         return;
       }
       const o = st & (BAY.glass | BAY.door) ? bayOpening(b, i) : null;
@@ -220,7 +227,7 @@ export class BlockColliders {
         part(-o.half, o.half, y0, o.y0);
         part(-o.half, o.half, o.y1, y1);
       } else part(-L, L, y0, y1);
-      if (T.parapet > 0 && !(st & BAY.parapet) && (!w.story || !this.framed)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
+      if (T.parapet > 0 && !noParapet(w, st) && (!w.story || !this.framed)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
     };
     const clear = (i: number) => {
       this.bayHad[i] = b.bayState[i]! & SHAPE;

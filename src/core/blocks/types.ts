@@ -35,6 +35,8 @@ export interface BlockSpec {
   docks?: number;
   /** Its entry doors on the ground story, where a walk leads to them (Spec 22 v1.24): only drawn, as part of the wall they are in. */
   entries?: readonly Entry[];
+  /** Ordinary windows along its front too, where its type has a storefront (Spec 22 v1.26). */
+  plain?: true;
   /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
   group?: number;
   /** What stands right against it, in its own frame: blocks of its building, or an attached shop (generated towns; Spec 22 v1.25). */
@@ -57,6 +59,8 @@ export interface BesideBlock {
 export const BAY = { wall: 1, glass: 2, door: 4, parapet: 8, trim: 16, canopy: 32, veneer: 64 } as const;
 /** All of them: a bay that is gone. */
 export const BAY_GONE = 127;
+/** Is a bay without its parapet: fallen, or never there, since its low roof runs up to a taller block's wall (Spec 22 v1.26)? */
+export const noParapet = (w: { readonly inner?: number }, state: number): boolean => ((state | (w.inner ?? 0)) & BAY.parapet) !== 0;
 /** Roof cell state bits; `lifted` goes with `roof` when wind took it (not a falling wall). */
 export const CELL = { cover: 1, deck: 2, hvac: 4, roof: 8, lifted: 16 } as const;
 export const CELL_GONE = 31;
@@ -84,7 +88,7 @@ export interface WallBay {
    *  bays), or a cross wall (−1 − index), or null. */
   readonly braces: readonly number[];
   readonly end: boolean;
-  /** Another block stands against it there (BAY bits): it has no gutter, glass or brick of its own, its parapet can't blow off, and its wall falls into its own building. */
+  /** Another block stands against it there (BAY bits): it has no gutter, glass or brick of its own, no parapet where that block is taller (`noParapet`), and its wall falls into its own building. */
   readonly inner?: number;
   /** Openings' areas and the bay's own (m²). */
   readonly glassArea: number;
@@ -274,6 +278,8 @@ export interface BlockBuilding extends BlockSpec {
   ownDod: number;
   /** All the blocks of its building, the first the one it is counted by (absent: it is alone). */
   members?: readonly BlockBuilding[];
+  /** By wall bay, the neighbor's bays that stand right against all of it, in a row of old brick buildings (Spec 22 v1.26). */
+  leans?: readonly (readonly { readonly of: BlockBuilding; readonly bay: number }[] | null)[];
   /** Increases with every change (for drawing). */
   rev: number;
   /** Debris hits since the last evaluation. */

@@ -223,7 +223,7 @@ export function entryPlace(spec: BlockSpec, face: number, u: number, width: numb
     // The wall up to this bay's opening, or to the corner.
     const at = (k + 0.5 - n / 2) * len;
     const door = k < n && hasDoor(t, face, k, n, spec.docks);
-    const open = k === n ? 0 : door ? t.door.width : hasGlass(t, face, k, (spec.stories ?? 1) === 1) ? glassWidth(t, face, true, len) : 0;
+    const open = k === n ? 0 : door ? t.door.width : hasGlass(t, face, k, (spec.stories ?? 1) === 1) ? glassWidth(t, face, true, len, spec.plain) : 0;
     if (k < n && !open) continue;
     const to = k === n ? long / 2 : at - open / 2;
     if (to - from >= 2 * half) offer(Math.max(from + half, Math.min(to - half, u)));
@@ -236,9 +236,9 @@ export function entryPlace(spec: BlockSpec, face: number, u: number, width: numb
 }
 
 /** The glass a bay has: a storefront's on the ground story's front, where the type has one. */
-export const glassOf = (t: BlockType, face: number, ground: boolean): { width: number; height: number; sill?: number } => (t.shopFront && ground && face === 3 ? t.shopFront : t.glass);
+export const glassOf = (t: BlockType, face: number, ground: boolean, plain?: true): { width: number; height: number; sill?: number } => (t.shopFront && ground && face === 3 && !plain ? t.shopFront : t.glass);
 /** Its width in a bay this long (m): a curtain wall's runs nearly from column to column. */
-const glassWidth = (t: BlockType, face: number, ground: boolean, len: number): number => Math.min(glassOf(t, face, ground).width, len * (t.family === "framed" ? 0.95 : 0.8));
+const glassWidth = (t: BlockType, face: number, ground: boolean, len: number, plain?: true): number => Math.min(glassOf(t, face, ground, plain).width, len * (t.family === "framed" ? 0.95 : 0.8));
 
 /** Is a place in this block's frame inside one that stands beside it? */
 const inBeside = (spec: BlockSpec, x: number, y: number, z: number): boolean =>
@@ -370,7 +370,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
         braces,
         end: k === 0 || k === n - 1,
         ...(inner ? { inner } : {}),
-        glassArea: glass ? glassWidth(t, face, ground, len) * glassOf(t, face, ground).height : 0,
+        glassArea: glass ? glassWidth(t, face, ground, len, spec.plain) * glassOf(t, face, ground, spec.plain).height : 0,
         doorArea: door ? t.door.width * t.door.height : 0,
         area,
         sample: layerOf(story) + nearest(c.x, c.z),

@@ -6,7 +6,7 @@ import { DEBRIS, DEBRIS_KINDS, HEAVY, sheet } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
 import { bayOpening, blockGlassThreshold, blockPartsTouched, blockSurfaceAt, clipBlock, insideBlock, resolveBlockImpact, ROOF_PLANE, floorCellUnder } from "../../src/core/blocks/contact";
 import { createBlockBuilding, createBlocks, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { blockToWorld, randomBlockSpec, roofY, worldToBlock } from "../../src/core/blocks/layout";
+import { blockToWorld, randomBlockSpec, roofY, withBeside, worldToBlock } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
 import { FLOOR_T } from "../../src/core/blocks/contact";
 import { blockPartMass, blockPieces, OPEN_JOISTS } from "../../src/core/blocks/pieces";
@@ -441,10 +441,12 @@ describe("Spec 22 — debris and typed buildings", () => {
         f.spawnFromBlock(b, { part, index: i, time: 0, load: 3000, capacity: 1000, mph: 150, wind: { x: k % 2 ? 1 : -1, y: 0, z: 0 }, sign: k % 2 ? 1 : -1 });
         k++;
       }
-      const at0 = new Map(f.pieces.map((p) => [p.id, { ...p.pos }]));
+      // (Loose bricks are the light engine's.)
+      const walls = () => [...f.pieces, ...f.settled].filter((p) => p.kind !== "brick");
+      const at0 = new Map(walls().map((p) => [p.id, { ...p.pos }]));
       for (let i = 1; i <= 60 * (4 + Math.sqrt(b.height / 5)); i++) h.step(still, "open", i * DT);
       // None still stands where it stood, upright and as high as it was.
-      const up = [...f.pieces, ...f.settled].filter((p) => Math.abs(p.pos.y - at0.get(p.id)!.y) < 0.3 && Math.abs(1 - 2 * (p.q[0] ** 2 + p.q[2] ** 2)) < 0.3);
+      const up = walls().filter((p) => Math.abs(p.pos.y - at0.get(p.id)!.y) < 0.3 && Math.abs(1 - 2 * (p.q[0] ** 2 + p.q[2] ** 2)) < 0.3);
       expect(up.map((p) => ({ label: p.def.label, at: worldToBlock(b, p.pos.x, p.pos.y, p.pos.z) })), inside ? "inside walls" : "outer walls").toEqual([]);
       h.dispose();
     }
@@ -481,6 +483,58 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(low).toBeLessThan(0.3);
     expect(p.resting || !p.rigid).toBe(true);
     h.dispose();
+  });
+
+  test.each([0.15, 1.7, 3.6])("BLDG-34, BLDG-12: a row of old shops comes down wall to wall in a violent wind (from %s rad): nothing passes through what still stands, or is thrown out of a neighbor", (dir) => {
+    const row = createBlocks(withBeside([2, 1, 3, 1].map((stories, k) => ({ ...randomBlockSpec("oldBrick", 100_100 + k, createRng(k + 1), 12.05 * k, 0, 0, k % 2 ? "standard" : "weak"), width: 12, depth: 20, stories }))));
+    const h = new HeavyDebris([], () => [], DT, row);
+    const f = new DebrisField(3);
+    f.heavy = { take: (p, s, at) => h.take(p, s, at) };
+    const mon = new PassThroughMonitor([], row);
+    const names = new Map<Piece, string>();
+    // The same wind on the debris: a vortex so wide and far off that it is nearly even here.
+    const storm = (v: number) => baseState({ vMax: v, rMax: 4000, center: { x: 4000 * Math.sin(dir), z: -4000 * Math.cos(dir) }, velocity: { x: 0, z: 0 }, updraftMax: 0 });
+    let fastest = 0;
+    for (let i = 1; i <= 60 * 9; i++) {
+      const v = i < 60 * 5 ? 30 + 9 * i * DT : 0;
+      if (i % 6 === 0 && v) for (const b of row) updateBlockBuilding(b, uniformWind(b, v, dir), 0, 0.1, i * DT, (r) => f.spawnFromBlock(b, r));
+      const w = v ? storm(v) : still;
+      f.step(DT, w, "open", i % 15 === 0, i * DT, Infinity, { near: () => [], blocksNear: () => row });
+      h.step(w, "open", i * DT);
+      const now = f.pieces.filter((p) => !p.hidden);
+      for (const p of now) if (p.rigid) fastest = Math.max(fastest, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+      mon.observe(i * DT, now.map((p) => ({ key: names.get(p) ?? (names.set(p, `p${names.size}`), names.get(p)!), source: "debris", label: p.def.label, pos: p.pos })));
+    }
+    h.dispose();
+    const down = row.reduce((n, b) => n + b.bayState.filter((x) => x & BAY.wall).length, 0) / row.reduce((n, b) => n + b.bays.length, 0);
+    console.log(`BLDG-34: from ${dir} rad ${(100 * down).toFixed(0)}% of the row's walls down, ${names.size} pieces, the fastest heavy one ${fastest.toFixed(0)} m/s, ${mon.checked} looks`);
+    expect(down).toBeGreaterThan(0.6);
+    expect(mon.summary().examples).toEqual([]);
+    expect(fastest).toBeLessThan(75); // the wind's own 75 m/s
+  });
+
+  test("BLDG-34, BLDG-12: over the party wall of two old shops of one height, a scrap goes through neither parapet, wherever between their faces it starts", () => {
+    const row = createBlocks(withBeside([0, 1].map((k) => ({ ...randomBlockSpec("oldBrick", 100 + k, createRng(k + 1), 12.05 * k, 0, 0), width: 12, depth: 20, stories: 1 }))));
+    const [a, b] = row as [BlockBuilding, BlockBuilding];
+    const y = a.height + 0.3;
+    const T = BLOCK_TYPES.oldBrick.wallThickness;
+    for (const ext of [undefined, () => 0.02])
+      for (let from = 6 - T - 0.1; from < 6.05 + T + 0.1; from += 0.013)
+        for (const step of [-0.6, -0.1, 0.1, 0.6]) {
+          const at = { x: from, y, z: 1 };
+          const to = { x: from + step, y, z: 1 };
+          // It meets the first of them on its way, and is set down on the side of each outline it came from.
+          const hits = row.flatMap((o) => clipBlock(o, at, to, ext) ?? []).sort((p, q) => p.t - q.t);
+          const edges = [6, 6.05].filter((e) => (from - e) * (to.x - e) < 0);
+          if (edges.length) expect(hits.length, `from ${from.toFixed(3)} by ${step}`).toBeGreaterThan(0);
+          if (!hits.length) continue;
+          const x = hits[0]!.point.x;
+          for (const e of [6, 6.05]) expect((x - e) * (from - e), `from ${from.toFixed(3)} by ${step}: set down at ${x.toFixed(3)}`).toBeGreaterThanOrEqual(-1e-9);
+        }
+    // Gone, either lets it by.
+    a.bayState.fill(BAY.parapet);
+    b.bayState.fill(BAY.parapet);
+    expect(row.flatMap((o) => clipBlock(o, { x: 5, y, z: 1 }, { x: 7, y, z: 1 }) ?? [])).toEqual([]);
   });
 
   test("BLDG-29: a wall against the next framed building never fails; above its roof, or clear of it, walls do", () => {
@@ -573,7 +627,9 @@ describe("Spec 22 — debris and typed buildings", () => {
     b.bays.forEach((w, i) => {
       if (metal || (!w.glass && !w.door))
         for (const sign of [1, -1]) whole(pieces(metal ? "panel" : "wall", i, { sign }), w.area * (sign > 0 ? room(b.storyHeight) * between(metal || (framed && t.walls === "metal") ? w.len / 2 : w.len) : 1));
-      if (t.parapet > 0) for (const sign of [1, -1]) whole(pieces("parapet", i, { sign }), w.len * t.parapet * (sign > 0 ? between(w.len) : 1));
+      // (An old brick one falls to bits.)
+      if (t.timber) expect(pieces("parapet", i).every((p) => p.kind === "brick")).toBe(true);
+      else if (t.parapet > 0) for (const sign of [1, -1]) whole(pieces("parapet", i, { sign }), w.len * t.parapet * (sign > 0 ? between(w.len) : 1));
     });
     // With its deck on, a roof cell goes as sections holding all of it; the deck's and covering's own
     // records release nothing more.
@@ -585,8 +641,8 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(mass(sections)).toBeCloseTo(blockPartMass(b, roof, 0) + takes.reduce((m, x) => m + blockPartMass(b, x, x === "panel" ? at : 0), 0), 6);
     // Bare, as the joists or trusses drawn standing.
     const bare = pieces(roof, 0);
-    expect(bare.map((p) => p.kind)).toEqual(Array(OPEN_JOISTS).fill(wood ? "truss" : "joist"));
-    for (const p of bare) expect(p.def.dims[0]).toBeCloseTo(metal ? b.width / b.nx : (b.depth / b.nz) * slope, 6);
+    expect(bare.map((p) => p.kind)).toEqual(Array(OPEN_JOISTS).fill(t.timber ? "rafter" : wood ? "truss" : "joist"));
+    for (const p of bare) expect(p.def.dims[0]).toBeCloseTo(metal ? b.width / b.nx : t.timber ? b.width / b.nx - 0.1 : (b.depth / b.nz) * slope, 6);
     // A floor's cell, whole; a spire, its full height.
     if (b.stories > 1) {
       const floor = pieces("floor", b.nx * b.nz);

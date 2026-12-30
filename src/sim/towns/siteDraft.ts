@@ -288,9 +288,11 @@ export class Draft {
   }
 
   /** A building of a kind with its middle at (x, z), its front toward the road or turned from that. */
-  stand(kind: BuildingKind, id: number, x: number, z: number, turn: number, size: { width?: number; depth?: number; stories?: number; docks?: number }): BlockSpec {
+  stand(kind: BuildingKind, id: number, x: number, z: number, turn: number, size: { width?: number; depth?: number; stories?: number; docks?: number; plain?: true }): BlockSpec {
     const list = buildingSpecs(kind, id, this.r, x, z, turn, pickClass(this.r));
     Object.assign(list[0]!, size);
+    // (Old brick is weak but for the few made fast since: by its own number.)
+    if (kind === "oldBrick") list[0]!.cls = list[0]!.seed / 2 ** 32 < LOTS.main.weak ? "weak" : "standard";
     this.blocks.push(...list);
     return list[0]!;
   }
@@ -342,7 +344,7 @@ export class Draft {
   /** And one in the middle of every wall that a walk or sidewalk runs along, where its building has none yet. */
   private fronts(): void {
     for (const b of this.blocks) {
-      if (b.entries || !["warehouse", "lowRise", "schoolWing"].includes(b.type)) continue;
+      if (b.entries || !["warehouse", "oldBrick", "schoolWing"].includes(b.type)) continue;
       for (const p of this.pads) {
         if (!p.walk) continue;
         const [px, pz] = [[p.x - p.half * p.dz, p.x + p.length * p.dx + p.half * p.dz], [p.z - p.half * p.dx, p.z + p.length * p.dz + p.half * p.dx]] as const;

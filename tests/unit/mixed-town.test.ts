@@ -40,7 +40,8 @@ describe("Spec 05 — the mixed town", () => {
       // (Main-street buildings fill their rows, so how many there are follows from their widths.)
       expect(n("lowRise")).toBeGreaterThan(70);
       expect(n("lowRise")).toBeLessThan(110);
-      expect(BLOCK_TYPE_IDS.filter((t) => !n(t))).toEqual([]);
+      // (Old brick stands on generated towns' main streets only: Spec 22 v1.26.)
+      expect(BLOCK_TYPE_IDS.filter((t) => !n(t))).toEqual(["oldBrick"]);
       expect(n("singleWide") + n("doubleWide")).toBeGreaterThan(80);
       expect(n("singleWide") + n("doubleWide")).toBeLessThanOrEqual(104);
       expect(n("doubleWide")).toBeGreaterThan(2);

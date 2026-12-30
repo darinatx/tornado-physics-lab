@@ -10,6 +10,7 @@ export const BLOCK_TYPE_IDS = [
   "stripMall", "bigBox", "warehouse", "metalBuilding",
   "singleWide", "doubleWide", "apartments", "schoolWing", "schoolGym", "churchNave", "churchSteeple",
   "lowRise", "midRise", "highRise", "hospitalMain", "hospitalWing", "highWing", "highGym", "auditorium", "mallHall", "mallAnchor", "penthouse",
+  "oldBrick",
 ] as const;
 export type BlockTypeId = (typeof BLOCK_TYPE_IDS)[number];
 
@@ -30,6 +31,7 @@ export const BUILDING_KINDS = {
   hospital: ["hospitalMain", "hospitalWing", "hospitalWing", "penthouse"],
   highSchool: ["highWing", "highWing", "highGym", "auditorium"],
   mall: ["mallHall", "mallAnchor", "mallAnchor", "mallHall", "mallAnchor", "mallHall", "mallAnchor"],
+  oldBrick: ["oldBrick"],
 } as const satisfies Record<string, readonly BlockTypeId[]>;
 export type BuildingKind = keyof typeof BUILDING_KINDS;
 export const BUILDING_KIND_IDS = Object.keys(BUILDING_KINDS) as readonly BuildingKind[];
@@ -117,6 +119,7 @@ export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<B
   highWing: { ...FRAMED_LABEL, door: "Exit doors", crossWall: "Walls between classrooms", wall: "Exterior walls" },
   highGym: { trim: "Eaves and gutters", crossWall: "Walls between classrooms" },
   auditorium: { trim: "Eaves and gutters", crossWall: "Walls between classrooms" },
+  oldBrick: { trim: "Cornice", glass: "Windows", wall: "Brick walls", roof: "Roof structure (wooden joists)" },
 };
 /** A type's name for several: "churches". */
 export const blockTypePlural = (type: BlockTypeId): string => {
@@ -194,7 +197,7 @@ export interface BlockType {
   hvacPer: number | "shop";
   /** Unit mass range (kg) and size (m). */
   hvacMass: readonly [number, number];
-  /** Faces whose walls carry the roof. */
+  /** Faces whose walls carry the roof: joists that no column holds span between them. */
   bearing: readonly number[];
   /** Steel columns at the inner corners of the roof cells carry what no wall does. Without them a
    *  box building's joists span from the front wall to the rear one. */
@@ -220,6 +223,8 @@ export interface BlockType {
   onRoof?: true;
   /** What the walls are made of: what they break into, and what sticks in them. */
   walls: "block" | "concrete" | "metal" | "wood";
+  /** Wooden floors and roof in brick walls, unlike a store's of steel (Spec 22 v1.26). */
+  timber?: true;
   /** Dead load of an upper floor (Pa). */
   floorDead?: number;
   /** Brick veneer's weight (Pa). */
@@ -988,6 +993,41 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     walls: "metal",
     onRoof: true,
   },
+  // Before 1940: brick walls that carry wooden floors and a wooden roof, and no steel (v1.26).
+  oldBrick: {
+    id: "oldBrick",
+    panelLabel: "Brick wall section",
+    label: "Old brick building",
+    di: 9,
+    family: "box",
+    width: [9, 18],
+    depth: [18, 28],
+    height: 4,
+    stories: [1, 3],
+    bay: 4,
+    shopBays: null,
+    glassEvery: 1,
+    glass: { width: 1.1, height: 2, sill: 0.8 },
+    shopFront: { width: 3.2, height: 2.5, sill: 0.4 },
+    glassFaces: [0, 1, 2, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [0, 2], // joists the short way
+    columns: false,
+    roofDead: 700, // joists, boards, felt and a plaster ceiling, ~15 psf
+    deckDead: 300,
+    wallWeight: 5500, // three wythes, 115 psf (ASCE 7 Table C3-1)
+    wallThickness: 0.3,
+    baseStrength: 0.2,
+    parapetWeight: 5500,
+    walls: "block",
+    timber: true,
+    floorDead: 1000, // joists, two layers of boards, plaster, ~20 psf
+  },
 };
 
 /** External pressure coefficients for these buildings; walls use Spec 02's `CP`. Roofs: ASCE 7-10
@@ -1322,6 +1362,16 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
     roof: 1700,
     wall: 2000, // louvers and light panels
   },
+  oldBrick: {
+    trim: 900, // pressed metal cornice
+    cover: 2000, // old built-up felt
+    glass: 1200, // old plate
+    deck: 5000, // boards, two nails a joist
+    parapet: 2000, // its weight about its foot, 1,650, and a little mortar
+    roof: 1500, // the parapet on the joists' ends, 1,200, and iron anchors at one in five
+    wall: 4500, // N·m/m: 2,500 by the weight on it at half height, 2,000 by a bond of 0.13 MPa
+    floor: 1500, // the wall on the joists' ends
+  },
 };
 
 /** Capacities in use: calibrated (scripts/calibrate-blocks.ts) against each type's damage table. */
@@ -1463,6 +1513,16 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     deck: 2400, // 1.00×
     roof: 3400, // 2.00×
     wall: 4000, // 2.00×
+  },
+  oldBrick: {
+    trim: 691, // 0.77×
+    cover: 2445, // 1.22×
+    glass: 1200, // 1.00×
+    deck: 5000, // 1.00× (kept: they go with their joists, so no row sets them)
+    parapet: 1808, // 0.90×
+    roof: 846, // 0.56×
+    wall: 6227, // 1.38×
+    floor: 1500, // 1.00×
   },
 };
 
@@ -1684,6 +1744,17 @@ export const DOD_RULES: Record<BlockTypeId, readonly (readonly DamageRule[])[]> 
   auditorium: tallHall,
   mallHall: mall,
   mallAnchor: mall,
+  oldBrick: [
+    [any("trim")],
+    [any("cover")],
+    [any("glass")],
+    [],
+    [any("deck"), whole("cover", 0.2)],
+    [any("parapet")],
+    [whole("roofDown", 0.5)],
+    [whole("anyWall", 0.5)],
+    [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
+  ],
   // Row 3 of all three tables it is rated on.
   penthouse: [[any("trim")], [any("cover")], [any("deck"), any("anyWall"), any("roofDown")], [], [], [], [], [], [], []],
 };
@@ -1720,6 +1791,8 @@ export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<CapacityK
   mallHall: { trim: 1, cover: 2, glass: 0, deck: 4, hvac: 4, parapet: 0, veneer: 5, roof: 6, wall: 7, crossWall: 8, frame: 9 },
   mallAnchor: { trim: 1, cover: 2, glass: 0, deck: 4, hvac: 4, parapet: 0, veneer: 5, roof: 6, wall: 7, frame: 9 },
   penthouse: { trim: 1, cover: 2, deck: 0, roof: 3, wall: 3 },
+  // Its glass breaks from debris first, as a store's does.
+  oldBrick: { trim: 1, cover: 2, glass: 0, deck: 0, parapet: 6, roof: 7, wall: 8, floor: 0 },
 };
 
 /**

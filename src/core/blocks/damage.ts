@@ -11,6 +11,7 @@ import { lognormal } from "../damage/building";
 import { deficitAfter, faceCp, faceNormal, velocityPressure } from "../damage/loads";
 import { createRng } from "../math/rng";
 import { LOCAL_NORMALS } from "../damage/layout";
+import { bayAt } from "./contact";
 import { bayCenter, blockToWorld, layoutBlock, unbracedRoof, worldToBlock } from "./layout";
 import {
   bayCapacity,
@@ -28,7 +29,7 @@ import {
   SHEAR_MAX,
   wallNet,
 } from "./loads";
-import { BAY, BAY_GONE, CELL, CELL_GONE } from "./types";
+import { BAY, BAY_GONE, CELL, CELL_GONE, noParapet } from "./types";
 import type { BlockBuilding, BlockFailure, BlockImpact, BlockScreen, BlockSpec } from "./types";
 import { unitBare, tieForce, unitBreakup, unitRoll, unitScreen, unitSlide } from "./unit";
 
@@ -69,7 +70,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   count("trim", bays.filter((w) => !w.story && !none(w, BAY.trim)).length);
   count("glass", bays.filter((w) => w.glass).length);
   count("door", bays.filter((w) => w.door).length);
-  if (t.parapet > 0) count("parapet", ring); // over the top story's walls
+  if (t.parapet > 0) count("parapet", bays.filter((w) => !w.story && !noParapet(w, 0)).length); // over the top story's walls
   count("canopy", bays.filter((w) => w.canopy).length);
   count("cover", lid);
   count("deck", lid);
@@ -422,6 +423,7 @@ export function updateBlockBuilding(
 export function createBlocks(specs: readonly BlockSpec[]): BlockBuilding[] {
   const blocks = specs.map((s) => createBlockBuilding(s));
   shareWalls(blocks);
+  leanWalls(blocks);
   const groups = new Map<number, BlockBuilding[]>();
   for (const b of blocks) {
     if (b.group === undefined) continue;
@@ -453,6 +455,46 @@ export function shareWalls(blocks: readonly BlockBuilding[]): void {
       if (any) b.screen = blockScreen(b);
     }
 }
+
+/** Old brick buildings side by side (Spec 22 v1.26): which of a neighbor's wall bays stand against each of a building's. */
+export function leanWalls(blocks: readonly BlockBuilding[]): void {
+  const brick = blocks.filter((b) => b.beside && BLOCK_TYPES[b.type].timber);
+  for (const b of brick) {
+    const near = brick.filter((o) => o !== b && Math.hypot(o.x - b.x, o.z - b.z) < (Math.hypot(b.width, b.depth) + Math.hypot(o.width, o.depth)) / 2 + PARTY_GAP);
+    if (!near.length) continue;
+    const leans = b.bays.map((w) => {
+      if (!((w.inner ?? 0) & BAY.wall)) return null;
+      const n = LOCAL_NORMALS[w.face]!;
+      const found: { of: BlockBuilding; bay: number }[] = [];
+      // (All along it: where a neighbor ends partway, the rest is an outside wall.)
+      for (const k of [-0.45, -0.2, 0, 0.2, 0.45]) {
+        const c = bayCenter(b, { face: w.face, u: w.u + k * w.len }, w.y0 + b.storyHeight / 2);
+        const at = blockToWorld(b, c.x + n.x * PARTY_GAP, c.y, c.z + n.z * PARTY_GAP);
+        const hit = near.flatMap((o) => {
+          const l = worldToBlock(o, at.x, at.y, at.z);
+          if (Math.abs(l.x) > o.width / 2 || Math.abs(l.z) > o.depth / 2 || l.y > o.height) return [];
+          return [{ of: o, bay: bayAt(o, facing(b, o, w.face), l) }];
+        })[0];
+        if (!hit) return null;
+        if (!found.some((f) => f.of === hit.of && f.bay === hit.bay)) found.push(hit);
+      }
+      return found;
+    });
+    if (leans.some(Boolean)) b.leans = leans;
+  }
+}
+
+/** The face of `o` that looks back at `b`'s face `f` (they stand at right angles to each other or in line). */
+function facing(b: BlockBuilding, o: BlockBuilding, f: number): number {
+  const n = b.normals[f]!;
+  let best = 0;
+  for (let k = 1; k < 4; k++) if (o.normals[k]!.x * n.x + o.normals[k]!.z * n.z < o.normals[best]!.x * n.x + o.normals[best]!.z * n.z) best = k;
+  return best;
+}
+
+/** Does the neighbor's wall keep the wind off this bay: it stands, with its own floor or roof on it? */
+const sheltered = (b: BlockBuilding, i: number): boolean =>
+  b.leans?.[i]?.every(({ of, bay }) => !(of.bayState[bay]! & BAY.wall) && !(of.cellState[of.bays[bay]!.cell]! & CELL.roof)) ?? false;
 
 /** One rating for a building of several blocks (Spec 22 v1.7): the highest of theirs. */
 export function rateBuilding(blocks: readonly BlockBuilding[]): number {
@@ -486,8 +528,9 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
   const metal = t.family === "metal";
   /** Its frame carries the floors, roof and façade: a part that goes takes nothing it held along. */
   const framed = t.family === "framed";
-  /** Joists span from the front wall to the rear one: a line of cells stands or falls as one. */
+  /** Joists span from the front wall to the rear one, or from side to side: a line of cells stands or falls as one. */
   const span = !metal && !t.columns && !t.innerWalls;
+  const across = !t.bearing.includes(1);
   const ring = b.bays.length / b.stories;
   const lid = b.nx * b.nz;
   const cps = roofCps(t);
@@ -528,6 +571,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       loseCell(over, load, capacity, "floor");
       fail("floor", c, s, load, capacity, held ? -1 : 1, held);
       shook = true;
+      if (span && across) for (let k = c - (c % b.nx), end = k + b.nx; k < end; k++) loseCell(k, load, capacity, "floor");
       return;
     }
     loseSpire(load, capacity, "roof");
@@ -548,7 +592,8 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     if (!held) b.roofLifted++;
     fail(part, c, s, load, capacity, sign, held, takes);
     shook = true;
-    if (span) for (let k = c % b.nx; k < lid; k += b.nx) loseCell(k, load, capacity, part);
+    if (span && across) for (let k = c - (c % b.nx), end = k + b.nx; k < end; k++) loseCell(k, load, capacity, part);
+    else if (span) for (let k = c % b.nx; k < lid; k += b.nx) loseCell(k, load, capacity, part);
   };
   const loseBay = (i: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
     const st = b.bayState[i]!;
@@ -561,7 +606,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     if (b.total.veneer && !((st | inner) & BAY.veneer)) fail("veneer", i, w.sample, load, capacity, sign, part);
     if (w.glass && !(st & BAY.glass)) fail("glass", i, w.sample, load, capacity, sign, part);
     if (w.door && !(st & BAY.door)) fail("door", i, w.sample, load, capacity, sign, part);
-    if (b.total.parapet && !w.story && !(st & BAY.parapet)) fail("parapet", i, w.sample, load, capacity, sign, part);
+    if (b.total.parapet && !w.story && !noParapet(w, st)) fail("parapet", i, w.sample, load, capacity, sign, part);
     if (b.total.trim && !w.story && !((st | inner) & BAY.trim)) fail("trim", i, w.sample, load, capacity, sign, part);
     if (w.canopy && !(st & BAY.canopy)) fail("canopy", i, w.sample, load, capacity, sign, part);
     b.bayState[i] = BAY_GONE;
@@ -673,7 +718,8 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
         fail("parapet", i, s, load, b.capParapet[i]!, cp === CP.windward ? 1 : -1);
       }
     }
-    const net = wallNet(q, cp, cpi[w.room]!, apc[w.room]!) + (push ? push.pa : 0);
+    const lee = sheltered(b, i);
+    const net = (lee ? 0 : wallNet(q, cp, cpi[w.room]!, apc[w.room]!)) + (push ? push.pa : 0);
     hitBy = push ? push.by.missile : undefined;
     const load = Math.abs(net);
     if (w.glass && !(st & BAY.glass) && load > b.capGlass[i]!) {
@@ -685,7 +731,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       fail("door", i, s, load, b.capDoor[i]!, net > 0 ? 1 : -1);
     }
     let p = net;
-    if (storyOpen[w.story]) {
+    if (storyOpen[w.story] && !lee) {
       const nv = b.normals[w.face]!;
       const wx = winds[s * 3]!;
       const wz = winds[s * 3 + 2]!;

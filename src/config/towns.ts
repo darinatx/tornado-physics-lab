@@ -286,8 +286,8 @@ export const LOTS = {
    *  the tightest turn of a tractor's rear axle (AASHTO's WB-67). */
   court: { deep: 56.5, clear: 40, trailer: 4, trailerLong: 16.2, wayHalf: 5.5, middle: 28.4, long: 76, floor: 930, store: 2, past: 36, turn: 11.2 },
   /** Old main streets: the sidewalk before the shops, a shop's width and depth, the least stalls behind them, and how many cars stand at the curbs round a block this
-   *  long along the street. */
-  main: { walk: 3.5, width: [9, 18], depth: [18, 28], least: 12, curb: 45, block: 100 },
+   *  long along the street; and how many of them are weak, the rest standard (Spec 22 v1.26). *(estimate)* */
+  main: { walk: 3.5, width: [9, 18], depth: [18, 28], least: 12, curb: 45, block: 100, weak: 0.75 },
   /** Cars at the curb before them: a place's length (22 ft), how far from a side street's curb the first one begins, clear of a drive, and the share taken *(estimate)*. */
   curbside: { place: 6.7, corner: 9, drive: 2.5, taken: 0.5 },
   /** Mobile home parks: a lane's width, from it to a home and behind one, the room a home's own ground takes along the lane, the longest home, beside a home to its

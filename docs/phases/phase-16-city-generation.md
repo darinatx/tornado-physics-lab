@@ -558,12 +558,13 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 **How it works** (Spec 24, Slice D):
 - *Sites.* A building, its lot, its walks and its ways in are planned as one piece, square to its road at any angle, before any home is placed. 14 layouts, and no two of one layout alike to half a meter (TOWN-51 to 57).
 - *The small town.* Its highway is its main street, with shops wall to wall and cars at the curb. Round it stand the town hall with the police, the fire station, newer shops, a large store, apartment courts, sheds and works, one school, churches on corners and mobile home parks at the edge. Homes fill the rest.
+- *Old brick.* Main street's shops and the town hall are a building type of their own: brick walls without steel that carry wooden floors and a wooden roof, on the EF scale's table for small professional buildings (Spec 22 v1.26, BLDG-34 and 35). The mixed town keeps its steel-framed low-rises, and its runs.
 - *The country.* Farmsteads with a gravel lane and yard, barns, sheds and bins, rows of trees between the fields, and on a rural map a hamlet of 24 to 60 homes at the crossing (TOWN-58 to 60). Barns and bins are only drawn until slice E.
 - *Numbers.* A typed building's number no longer depends on how many homes there are, so homes that join later move none (Spec 08).
 - *Names* for towns, streets, main roads and highways, all from the town's number. The storm report says "near Kessler Road and Main Street" (Spec 16, REP-31).
 - *The start.* Over a small town or a rural map the tornado begins 250 m outside the last buildings and goes through the middle (TOWN-12).
 
-**Shown to the user:** the first three sites at an angle, then all 14 layouts, then a whole small town, then 20 small towns and 20 pieces of farm country on two sheets. What changed at the user's word, all built: a pool, a walk and a lawn at the clubhouse; room for a tractor-trailer behind the store; walks that end where they stop being useful; ways in that match their lot, with no curb to drive over; more layouts, so that no lot looks cut from one mold; old shops for main street; a church, a school, a fire station and a town hall with the police. "Looks right" for the town and for the sheets (2026-12-30).
+**Shown to the user:** the first three sites at an angle, then all 14 layouts, then a whole small town, then 20 small towns and 20 pieces of farm country on two sheets. What changed at the user's word, all built: a pool, a walk and a lawn at the clubhouse; room for a tractor-trailer behind the store; walks that end where they stop being useful; ways in that match their lot, with no curb to drive over; more layouts, so that no lot looks cut from one mold; old shops for main street; a church, a school, a fire station and a town hall with the police. "Looks right" for the town and for the sheets (2026-12-30). On the first storm over it: downtown "should not be steel reinforced", should look like old brick and come down more easily, where nothing came down at all. It had been built of the mixed town's low-rise offices.
 
 **Storms over them.** Thirteen EF4 passes, at eleven angles to the streets: ten small towns (typical EF4) and, for the wide EF4, a whole small town and two pieces of farm country (`tests/validation/generated-towns.test.ts`, 12 minutes). Every home, typed building, heavy piece and scrap is watched at each step. What they found:
 - *Treetops thrown at 100 to 850 m/s,* in 4 of the 13. A top lying still on open ground was hurled up within one step, with nothing near it. The ground under a generated town was one box 80 km wide; the engine counts in single precision, and at that size it now and then puts a rounded crown
@@ -585,15 +586,29 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 | Farm country 18 (90°) | 1.65 | 0.54 |
 | *Hand-made mixed town, for comparison* | 4.09 | 3.98 |
 
+*With old brick on main street* (2026-12-30, the same day, quiet machine):
+
+| Busiest place | Sim worker | Heavy engine | Heavy engine with the low-rises that stood there |
+|---|---|---|---|
+| Small town 10, across main street | 3.74 | **4.43**, over the 4.4 allowed | 4.08 (the table above) |
+| Small town 11 | 3.65 to 3.91 | 4.14 to 4.18 | 3.77, 3.80 (timed in turns) |
+| Farm country 18 | 1.69 | 0.56 | nothing changed there |
+
+- **TOWN-18 misses by 0.03 ms at town 10.** Old brick costs the heavy engine about a tenth more: a steel-framed low-rise gives off its façade and stands, an old brick building comes down whole. Wider bays (4 m instead of 3.2), a cell of roof in one piece and a parapet that falls to bits took 22% off the contacts between heavy pieces first (4.99 ms to 4.43 at town 10). What is left is the rubble itself. The limit stays as it is; whether the miss is accepted is the user's to say.
 - No new work per step: farms, field trees, names and the picker add none, barns and bins are only drawn. What a small town costs is what stands under the core: 1,300 to 1,470 heavy pieces at once over the busiest, against 950 to 1,150 in the mixed town.
 - **A town's size costs nothing** (TOWN-24): the same storm over the same homes, equal to the last bit, takes 10.35 ms a step in a major metro 216 tiles across and 10.31 in a town cut off 7 tiles from there, for all the threads' work together: +0.4%, limit 5%.
 - Tried and left out: an endless plane as the ground. It threw no treetop either, but the engine then holds every body in the air against it: 6.4 ms a step instead of 4.25.
 
-**Tests:** TOWN-10, 12 to 14, 16 to 18, 20, 24, 43 to 45, 51 to 60, with BLDG-33, DEB-58 and REP-31. The hand-made towns run as at the slice's start to the last bit (`npm run same -- c7dc5b9`). No benchmark against the start: nothing the three scenes run has changed.
+**Tests:** TOWN-10, 12 to 14, 16 to 18, 20, 24, 43 to 45, 51 to 60, with BLDG-33 to 35, DEB-58 and REP-31. The hand-made towns run as at the slice's start to the last bit (`npm run same -- c7dc5b9`). No benchmark against the start: nothing the three scenes run has changed.
 
 *At the end (2026-12-30):* `verify:fast` passes (1,318 tests), and so do the storms over generated towns (TOWN-17 and 20), the timed tests on a quiet machine (TOWN-18 and 24) and `npm run same` against the slice's start.
 
+*With old brick (2026-12-30, after it):* `verify:fast` passes (1,338 tests), and so do TOWN-17 (5 light scraps through a wall in 13 passes, no heavy piece, nothing thrown), TOWN-20, BLDG-09 for old brick and `npm run same`. TOWN-18 misses its limit by 0.03 ms at one of three places (Cost, above).
+
 **What it taught**
+- *Test a row, not a shop.* One old shop came down cleanly from every side. Four of them wall to wall put a glass splinter into the taller one: a low roof's parapet stood 5 cm before its neighbor's upper windows. There is none there now, as on a real street.
+- *A cure isn't proven until the storm has run again.* The first form of that cure passed the row from three sides and every unit test, and let ten scraps out over the party walls in thirteen storms. A direct test now starts a scrap at every centimeter between the two parapets' faces.
+- *Time on a quiet machine or not at all.* With other work running, the same street came out at 4.8 to 5.0 ms and the low-rises at 4.2 to 5.1, in no steady order. On a quiet machine two runs differed by 0.03, and the brick cost a tenth more.
 - *An alarm that watches everything finds what nobody would test for.* The thrown treetops needed a rounded shape, a very large ground and minutes of storm; no test of a tree would have been written that way.
 - *A cure has a cost too: time it.* The plane passed every test and made the engine 40% slower.
 - *Hold like against like.* Homes seemed half a damage step too weak in the new towns. The yardstick had no two-story homes in it; against the same home alone, towns old and new agree.

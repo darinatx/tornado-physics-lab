@@ -76,7 +76,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     const t = BLOCK_TYPES[type];
     const metal = t.family === "metal";
     const framed = t.family === "framed";
-    const joist = b.rise > 0 ? BLOCK_COLORS.truss : BLOCK_COLORS.joist;
+    const joist = b.rise > 0 || t.timber ? BLOCK_COLORS.truss : BLOCK_COLORS.joist;
     const lid = b.nx * b.nz; // the roof's cells; the floors' come after
     const spire = t.spire ? 1 : 0; // roofed alike
     const whole = blockInstances(b, false);
@@ -106,7 +106,8 @@ describe("typed buildings drawn, inspected and reported", () => {
     // Its trim is a sign band or a fascia at the eave, or a mobile home's skirting; a gable end has none.
     const w = b.bays[plain]!;
     const trim = t.unit || (!w.story && !(b.rise > 0 && w.face % 2 === 0)) ? 1 : 0;
-    expect(gone.length).toBe(whole.length - 1 - pane - trim - (t.parapet > 0 && !w.story ? 1 : 0) + (metal ? 2 : 0));
+    const over = t.timber ? 1 : 0; // the stone over an old window, or a shop's sign
+    expect(gone.length).toBe(whole.length - 1 - pane - trim - over - (t.parapet > 0 && !w.story ? 1 : 0) + (metal ? 2 : 0));
     b.bayState[plain] = 0;
     const c = Math.min(3, lid - 1);
     b.cellState[c] = CELL.cover | CELL.deck;

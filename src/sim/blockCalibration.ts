@@ -32,7 +32,9 @@ export function mixedCalibrationTown(): { terrain: RoughnessField; world: World 
  *  10 m open-terrain wind at first reach (censored at the pass's peak). */
 export function blockPassSamples(kind: BuildingKind, n: number, seed: number, cls: ConstructionClass = "standard", caps?: Partial<Record<BlockTypeId, BlockCapacities>>, stride = 1): ReachSample[][] {
   const { terrain, world } = mixedCalibrationTown();
-  const sites = world.blocks.filter((b) => b.type === BUILDING_KINDS[kind][0] && isLead(b));
+  // (The mixed town has no old brick buildings: they are passed where its main street stands.)
+  const type = kind === "oldBrick" ? "lowRise" : BUILDING_KINDS[kind][0];
+  const sites = world.blocks.filter((b) => b.type === type && isLead(b));
   const rng = createRng(seed);
   const samples: ReachSample[][] = [];
   for (let i = 0; i < n; i++) {

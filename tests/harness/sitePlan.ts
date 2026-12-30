@@ -18,7 +18,7 @@ export function sitePlans(list: { name: string; site: Site; cars?: readonly Vehi
     for (const p of placesIn(s)) g.push(poly(p, `fill="none" stroke="#eee" stroke-width=".25"`));
     for (const c of cars) g.push(poly(boxOfCar(c), `fill="${c.kind === "trailer" ? "#f4f4f4" : c.kind === "bus" ? "#f0b323" : "#30507a"}"`));
     for (const b of s.blocks) {
-      g.push(poly(boxOfBlock(b), `fill="${b.type === "apartments" ? "#a5743f" : b.type === "lowRise" ? "#9c4f3d" : "#d8d2c4"}" stroke="#222" stroke-width=".4"`));
+      g.push(poly(boxOfBlock(b), `fill="${b.type === "apartments" ? "#a5743f" : b.type === "oldBrick" ? "#9c4f3d" : "#d8d2c4"}" stroke="#222" stroke-width=".4"`));
       const [fx, fz] = [b.x - (Math.sin(b.yaw) * b.depth) / 2, b.z - (Math.cos(b.yaw) * b.depth) / 2];
       g.push(poly({ x: fx, z: fz, dx: Math.cos(b.yaw), dz: -Math.sin(b.yaw), a: b.width * 0.45, b: 0.5 }, `fill="#1d3a66"`));
       g.push(`<text transform="translate(${b.x} ${b.z}) scale(1 -1)" font-size="6" text-anchor="middle" fill="#fff">${b.stories ?? 1}</text>`);

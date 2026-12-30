@@ -20,7 +20,7 @@ export interface DodRow {
   destroyed?: true;
 }
 
-export type DiId = 2 | 3 | 4 | 5 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
+export type DiId = 2 | 3 | 4 | 5 | 9 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
 
 export interface DamageIndicator {
   name: string;
@@ -78,6 +78,21 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(5, 158, 138, 184, "Most top-story walls collapsed"),
       lost(row(6, 180, 155, 205, "Almost total destruction of the top two stories")),
       lost({ ...row(7, 180, 155, 205, "Total destruction of the building"), noSpeed: true }),
+    ],
+  },
+  9: {
+    name: "Small professional building",
+    code: "SPB",
+    rows: [
+      row(1, 65, 54, 81, "Threshold of visible damage"),
+      row(2, 78, 65, 98, "Loss of roof covering (< 20%)"),
+      { ...row(3, 89, 74, 107, "Broken windows"), glass: true },
+      row(4, 100, 82, 118, "Exterior doors fail"),
+      row(5, 100, 84, 117, "Uplift of roof deck; loss of covering (> 20%)"),
+      row(6, 103, 85, 123, "Collapsed façade or parapet walls"),
+      row(7, 124, 105, 145, "Uplift or collapse of the entire roof structure"),
+      lost(row(8, 144, 123, 165, "Collapse of exterior walls")),
+      lost(row(9, 157, 148, 200, "Total destruction of the entire building")),
     ],
   },
   10: {

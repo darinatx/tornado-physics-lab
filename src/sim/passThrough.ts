@@ -20,6 +20,7 @@
 import { slabHalf } from "../core/impact/envelope";
 import { BLOCK_TYPES, GLASS_SILL } from "../config/blockTypes";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
+import { noParapet } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { SLAB_TOP } from "../config/structure";
 import type { Building } from "../core/damage/types";
@@ -306,14 +307,15 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
     const w = b.bays[i]!;
     const st = b.bayState[i]!;
     // Over the wall's (or its parapet's) top edge, a piece on it at most TOL into it: not through it.
-    if (l.y > (st & 8 ? b.height : top) - TOL) continue;
+    const bare = noParapet(w, st);
+    if (l.y > (bare ? b.height : top) - TOL) continue;
     // Through its own opening only: not beside, over or under it.
     const inside = (half: number, y0: number, y1: number) => Math.abs(u - w.u) <= half + EDGE && l.y >= y0 - EDGE && l.y <= y1 + EDGE;
-    const pane = T.shopFront && face === 3 && w.story === b.stories - 1 ? T.shopFront : T.glass;
+    const pane = T.shopFront && !b.plain && face === 3 && w.story === b.stories - 1 ? T.shopFront : T.glass;
     const opening =
       (w.glass && open(i, 2, "glass") && inside(w.glassArea / pane.height / 2, w.y0 + (pane.sill ?? GLASS_SILL), w.y0 + (pane.sill ?? GLASS_SILL) + pane.height)) ||
       (w.door && open(i, 4, "door") && inside(T.door.width / 2, w.y0, w.y0 + T.door.height));
-    const stands = !(st & 1) && (l.y > b.height ? !(st & 8) : !opening);
+    const stands = !(st & 1) && (l.y > b.height ? !bare : !opening);
     if (stands) pieces.push({ kind, at: l, detail: l.y > b.height ? "parapet" : `wall on face ${face}` });
   }
   // The flat roof, and each floor (its top, and its underside 0.3 m down: either is a crossing).

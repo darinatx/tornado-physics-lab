@@ -30,7 +30,7 @@ function doorFaults(s: Site): string[] {
     }
     const list = b.entries ?? [];
     if (list.some((e, k) => list.some((o, m) => m < k && o.face === e.face && Math.abs(o.u - e.u) < LOTS.doorsApart))) out.push(`two doors close together (${b.type})`);
-    if (b.type === "lowRise") continue;
+    if (b.type === "oldBrick") continue;
     const built = createBlockBuilding(b);
     built.bays.forEach((w, i) => {
       const o = bayOpening(built, i);
@@ -157,7 +157,7 @@ export function walkFaults(s: Site): string[] {
     // (A pool's deck is no path.)
     if (w.a <= 1.5 * w.b || pools.some((q) => overlap(w, q))) return;
     const more = walks.filter((_, m) => m !== k);
-    const shops = s.blocks.filter((b) => ["stripMall", "bigBox", "lowRise"].includes(b.type)).map(boxOfBlock);
+    const shops = s.blocks.filter((b) => ["stripMall", "bigBox", "oldBrick"].includes(b.type)).map(boxOfBlock);
     const stalls = s.pads.filter((p) => (p.kind === "stalls" && !p.trailers) || p.buses).map(boxOfPad);
     const paved = [...lot, ...s.ways.map((v) => boxOfPad({ ...v, kind: "asphalt", length: LOTS.main.walk }))];
     const near = (e: number, along: number, over: number, a: number, b: number): Box => ({ ...w, x: w.x + e * along * w.dx + over * w.dz, z: w.z + e * along * w.dz - over * w.dx, a, b });

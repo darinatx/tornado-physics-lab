@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.45) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.46) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
 and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60.
@@ -310,14 +310,14 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
   |---|---|
   | Large store | 5 to 7 double rows; with a small shop in the corner by the road, or without |
   | Small shops | a row behind its lot, with one way in or two, or with a wing along the side; or end-on to the road with the lot beside it, one shop or two |
-  | Old main street | brick shops of one to three stories, 9 to 18 m wide, wall to wall at the sidewalk; their lot behind, by a drive between two of them with a walk beside it |
+  | Old main street | old brick shops without steel (Spec 22 v1.26, "Old brick buildings"; the user, 2026-12-30) of one to three stories, 9 to 18 m wide, wall to wall at the sidewalk; three in four weakly built, the rest standard; their lot behind, by a drive between two of them with a walk beside it |
   | Apartments | a ring drive with buildings all round; buildings on one to three sides of an open lot; pairs of buildings in rows with a lot between |
   | Sheds | docks at the side; docks behind |
   | Small works | one or two metal buildings round a paved yard |
   | Church | steeple or long side to the road; lot beside or behind |
   | School | the staff's row between road and lane, or a lot beside the school; the buses stand at its doors |
   | Fire station | two or three engines' doors on an apron of their own, the crew's cars beside |
-  | Town hall, police | one or two stories behind a lawn, the lot beside |
+  | Town hall, police | old brick too, with ordinary windows, one or two stories behind a lawn, the lot beside |
   | Mobile home park | one to four lanes back from the road between two that cross them, homes with their ends to the lanes on both sides; one way in, not always in the middle. Beside each home a place for its car, three steps up to its door between the two |
   | Farmstead | the house looks to the road or to its lane; the yard behind it with a barn or two; bins along the lane or the yard |
 
@@ -593,6 +593,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **Sites and lots** (slice D, *targets*): laying a tile's sites out at most 1 ms on top of its 6.5; a lot 10 to 40 entries of eight numbers, as much as 10 to 40 driveways; the ground's shader at most 0.1 ms more of a picture with a lot filling it. Per step nothing but what stands under the core: a typed building there costs what one does in the mixed town (Spec 22), a parked car what it does there (Spec 23).
 - **A small town's sites** *(measured, Apple M5)*: placing all of them takes 80 to 130 ms, once for each thread that lays out its tiles; which tiles have a farm 3 to 5 ms, and one farm 0.06 ms with its tile. Barns and bins cost a step nothing. In the picture they are four shapes, so a few draw calls more for a near tile with a farm, and one box each in a far one.
 - **A storm over a small town** *(measured in slice D, Apple M5, EF4 wedge, ms a step of 4, tests 4.4)*: the sim worker takes 3.52 to 3.73 and the heavy engine 3.88 to 4.08 over the busiest places of 20 small towns, 1.65 and 0.54 over farm country (the hand-made mixed town: 4.09 and 3.98).
+  *With old brick on main street (v0.46), quiet machine:* the heavy engine takes 4.43 over small town 10, 0.03 over what TOWN-18 allows, and 4.14 to 4.18 over small town 11, about a tenth more than with the low-rises that stood there (4.08; 3.77 and 3.80, timed in turns). The sim worker takes 3.65 to 3.91, as before. Whether the miss is accepted is the user's to say.
 - **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
   *Measured in slice B* on an Apple M5, one thread, 365 tiles of all five types with their trees, poles and cars: 6.3 ms a tile on average (large metros 7.1, major 6.7, the slowest 34), 14.4 before it was made faster with the same result. So 450 km² take 4.4 s of one thread, the 100 in view 1 s. With one to four neighborhoods a tile and room for two rows (v0.28) it stays the same: 5.8–6.2 ms against 5.9–6.0 for the version before, measured by turns.
 - **The plan of a whole town** *(measured)*: 14 to 20 ms for the three small types, 0.16 s for a large metro and 0.9 s for a major one, once when the town is made.
@@ -680,7 +681,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 41. **Several plans of each kind, drawn by hand, rather than one that bends** (slice D): each can be checked for what a driver, a truck and a walker need, and they look unlike each other, which a stretched one doesn't.
 42. **Lane ends closed by the islands of the outer rows** (slice D): they go on to the lot's edge, so there is no dead corner of pavement and nothing new to draw.
 43. **A pool is paint** (slice D): what falls in stays on the surface, and to the wind it is as smooth as pavement. A hollow in the ground for one pool would touch every thread that asks for the ground's height.
-44. **Fire station and town hall from the types there are** (slice D): a metal building with its doors side by side, and a low brick one. The EF scale has no indicator of its own for either, so they are rated as those. No engines or police cars yet.
+44. **Fire station and town hall from the types there are** (slice D): a metal building with its doors side by side, and an old brick one *(v0.46; a low-rise with a steel frame before)*. The EF scale has no indicator of its own for either, so they are rated as those. No engines or police cars yet.
 45. **Entry doors are drawn, not modeled** (slice D): a leaf is under 2 m² of a wall bay of 15 to 30 m² and goes with it. What fails first on these buildings, their windows and overhead doors, is modeled already.
 46. **A small town's sites are placed all at once** (slice D): what the town needs (one school, so many churches, the town hall near the middle) can't be decided tile by tile, and from the plan alone it takes a tenth of a second.
 47. **Barns and bins as shapes first** (slice D): a farm without them would look wrong, and a metal building in a barn's place would be rated and would break as something it isn't. Slice E makes them buildings.
@@ -692,8 +693,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 53. **The page is told the town's name** (slice D) with a run's first frame. It plans no town itself: a major metro's plan takes most of a second.
 54. **New town picks its number by chance** (slice D), 1 to 9,999, with the browser's own random numbers: the number is shown and is all that the town is made from, so rule 6 holds.
 
+55. **Main street is of old brick** (slice D, the user, 2026-12-30: "The downtown buildings in a small town should not be steel reinforced"): it had the mixed town's low-rise offices, whose steel frame no wind here takes down. How well a shop is built comes from its own number, so that no layout changed with it.
+
 ## Changelog
 
+- v0.46 (2026-12-30, slice D, the user on the storm over a small town): main street's shops and the town hall are old brick buildings (Spec 22 v1.26, BLDG-34 and 35; decision 55). They stand where the low-rises stood, in the same sizes. **Cost:** under Cost.
 - v0.45 (2026-12-30, slice D): what storms over small towns and farm country showed. TOWN-20 holds each home against the same kind of home alone in a tornado's way, and the town against the hand-made mixed one; TOWN-17 says which small things are known and counted. What the storms turned up is in Spec 04 v3.24 (the ground under
   a generated town) and Spec 22 v1.25 (blocks that stand right against each other). **Cost:** measured, under Cost.
 - v0.44 (2026-12-30, slice D): the hamlet of a rural map (TOWN-60 new; decision 51), trees between the fields (TOWN-59 new), how names are given (Names; TOWN-14; decision 52), the town picker (TOWN-16; decisions 53 and 54) and the start outside a small town (TOWN-12). **Cost:** trees 0.7 to 3.1 ms a tile once, before it joins; the rest nothing a step.
