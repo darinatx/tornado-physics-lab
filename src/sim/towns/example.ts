@@ -9,7 +9,7 @@ import type { Draws } from "./draws";
 import { draws } from "./draws";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
-import { fromSite, LAYOUTS, ringSite, sideShed, siteCorners, storeSite } from "./sites";
+import { fromSite, LAYOUTS, ringSite, sideShed, siteCorners, sitesMeet, storeSite } from "./sites";
 import type { Place, Site } from "./sites";
 import type { TilePlan } from "./tile";
 
@@ -42,8 +42,8 @@ function row(r: Draws, names: readonly string[], on: On, right: boolean, first: 
     for (let tries = 0; tries < 200; tries++, at += 5) {
       const s = LAYOUTS[name]!(draws(seed, 5), on(at + paper.w / 2, right, first + 40 * k, old ? 0 : LOTS.lawn));
       if (new Set(siteCorners(s, 1).map(tileOf)).size > 1) continue;
-      const over = out[out.length - 1];
-      if (over && siteCorners(s).some((q) => fromSite(over, q.x, q.z) < (old ? 0.5 : 8))) continue;
+      const last = out[out.length - 1];
+      if (last && sitesMeet(last, s, old && last.kind === "main" ? 0 : 8)) continue;
       out.push(s);
       at += paper.w;
       break;

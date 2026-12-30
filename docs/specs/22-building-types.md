@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.22) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.23) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -195,7 +195,7 @@ Rigid steel frames across the width, 7.5 m apart, with purlins, girts and metal 
 along the length and anchor bolts at each column (DI 21).
 
 - **Panels** (roof and walls) fail at their fasteners under suction and open the building.
-- **Overhead doors** fail inward or outward and usually come first.
+- **Overhead doors** fail inward or outward and usually come first. In generated towns they can stand side by side, one bay from a corner of their wall *(v1.23)*: a store's or shed's docks, a fire station's doors.
 - **Purlin bays** buckle under net uplift. Each lost panel cell unbraces its purlins (−15%).
 - **Column anchorage**: net uplift and shear at a frame's base, from its tributary roof and walls.
 - **X-bracing** carries the wind along the ridge, in proportion to the end wall still clad. It stands
@@ -997,6 +997,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.23 (2026-12-29, Phase 16 slice D): overhead doors side by side at one end of their wall, for docks trucks can reach and a fire station (Spec 24, TOWN-56). Only buildings of generated towns have it; the hand-made towns are unchanged. **Cost:** none. Approved.
 - v1.22 (2026-12-28, Phase 15 slice D): the building types measured again on the balanced wind (Spec 01 v4.0), whose inflow hugs the ground. Low
   buildings feel a little more wind for the same speed at 10 m, tall ones a little less. Thirteen of the fifteen kinds moved by about 3% or less on average
   and stay inside the limits, so their strengths stay. Mobile homes, the lowest, moved most (−3 and −4%; a double-wide's DOD 5 fell 10.3% short of its

@@ -20,7 +20,7 @@ export function fireSite(r: Draws, p: Place): Site {
   const front = L.lawn + apron;
   const w = 2 * L.side + width + 2 + L.shedWalk + MODULE;
   const x0 = -w / 2 + L.side;
-  const s = new Draft(r, w, Math.max(front + depth, L.lawn + L.deadEnd * 0.8) + L.side, 15);
+  const s = new Draft(r, w, front + depth + r.in(L.side, 14), 15);
   // (The doors are at the end away from the cars, one bay from its corner.)
   s.stand("metalBuilding", p.id, x0 + width / 2, front + depth / 2, FACE.road, { width, depth, docks: -doors });
   const [a, b] = [x0 + bay - 0.5, x0 + (doors + 1) * bay + 0.5];

@@ -19,7 +19,7 @@ export { churchSite, cornerShop, fireSite, hallSite, mainStreetSite, openCourt, 
 export const LAYOUTS: Readonly<Record<string, (r: Draws, p: Place) => Site>> = {
   "large store": (r, p) => storeSite(r, p, r.int(5, 7)),
   "row of shops": (r, p) => shopsSite(r, p, r.in(48, 112)),
-  "corner shop": (r, p) => cornerShop(r, p, r.in(30, 45)),
+  "corner shop": (r, p) => cornerShop(r, p, r.in(24, 45)),
   "old main street": (r, p) => mainStreetSite(r, p, r.in(62, 100)),
   "ring court": (r, p) => ringSite(r, p, r.in(126, 178), r.in(124, 164)),
   "open court": (r, p) => openCourt(r, p, r.int(1, 3), r.in(32, 58)),
@@ -47,6 +47,18 @@ export function fromSite(s: Pick<Site, "x" | "z" | "yaw" | "w" | "d">, x: number
   const [dx, dz] = [x - s.x, z - s.z];
   const [lx, lz] = [dx * c - dz * i, dx * i + dz * c];
   return Math.hypot(Math.max(0, Math.abs(lx) - s.w / 2), Math.max(0, -lz, lz - s.d));
+}
+
+type Land = Pick<Site, "x" | "z" | "yaw" | "w" | "d">;
+/** Do two pieces of land come nearer each other than `gap` m? (Two rectangles are apart if they are along a side of one of them.) */
+export function sitesMeet(p: Land, q: Land, gap = 0): boolean {
+  const apart = (a: Land, b: Land) => {
+    const [c, i] = [Math.cos(a.yaw), Math.sin(a.yaw)];
+    const at = siteCorners(b).map((o) => [(o.x - a.x) * c - (o.z - a.z) * i, (o.x - a.x) * i + (o.z - a.z) * c] as const);
+    const all = (f: (o: readonly [number, number]) => boolean) => at.every(f);
+    return all((o) => o[0] >= a.w / 2 + gap) || all((o) => o[0] <= -a.w / 2 - gap) || all((o) => o[1] >= a.d + gap) || all((o) => o[1] <= -gap);
+  };
+  return !apart(p, q) && !apart(q, p);
 }
 
 /** The height of a block's roof (m), for what is drawn as a plain shape. */

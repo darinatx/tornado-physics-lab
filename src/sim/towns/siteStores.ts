@@ -134,7 +134,7 @@ export function cornerShop(r: Draws, p: Place, long: number): Site {
   s.fill("asphalt", lot, L.lawn, lot + MODULE, end);
   s.cap(false, end, lot + DEEP, lot + DEEP + AISLE);
   // One shop, or two wall to wall, one deeper than the other.
-  const [first, more] = front > 34 && r.is(0.5) ? [front * r.in(0.4, 0.6), r.in(0.08, 0.2) * r.of([-1, 1])] : [front, 0];
+  const [first, more] = front > 27 && r.is(0.5) ? [front * r.in(0.4, 0.6), r.in(0.08, 0.2) * r.of([-1, 1])] : [front, 0];
   s.stand("stripMall", p.id, wall - depth / 2, end - first / 2, FACE.right, { width: first, depth });
   if (first < front) {
     const [rest, deep] = [front - first - 0.05, depth * (1 + more)];

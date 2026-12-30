@@ -1,9 +1,9 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.39) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.40) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
-and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 53.
+and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 57.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -147,7 +147,7 @@ Each step uses only land that the ones before it left free: nothing is laid over
      nothing goes on to the next, and a part that doesn't hang together with the rest gets the missing miles.
    - *No half-mile road through open land* (the user, 2026-12-29). Once it is settled what the land is for (step 5), a collector with only open land, parks or fields on both sides goes: it would let nobody out. The mile roads stay, as in real Plains cities, where they carry
      the traffic across. A collector stays all the same where another road would stop short or be cut off without it, where a park or a neighborhood has no other road, and across a highway's land it stays or goes as a whole.
-   - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
+   - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere, 151 m for a large store with its trucks' court behind *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
    - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between (Parking). No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
    - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, half a square kilometer or less in a medium city, about 1 km² in a large metro, 3 and 2 km² in a major
      one's two; every 400 m piece of it has a high-rise (in a medium city, a building of 7 stories or more). The tallest stand near the middle, at most one to a block, with buildings of 2–11 stories between them.
@@ -303,14 +303,32 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 *Approved, slice D.* What stands on land that isn't for homes, and how it reaches the storm.
 
 - **A site is planned whole:** one piece of land with its buildings, its lot, its ways in and its lawn, as a rectangle with its front to a road. The order is building → floor area → stalls → land, so a lot is never what was left over. A site is laid out on paper first, along straight axes of its own, and then turned to its road; nothing in it knows the angle.
-  Kinds: large store, small shops, a block of old main street, apartment court, shed with a truck court, church, school, mobile home park, farmstead.
+  Kinds: large store, small shops, a block of old main street, apartment court, shed with a truck court, small works, church, school, fire station, town hall with the police, mobile home park, farmstead. A site lies whole in one tile, so that it joins, is drawn and is left as one.
+- **No two alike** (the user, 2026-12-29: "a decent amount of variety", not "cookie cutter"). Each kind has several layouts, and each site draws its own sizes, islands, trees and the side things are on (TOWN-57):
+
+  | Kind | Layouts |
+  |---|---|
+  | Large store | 5 to 7 double rows; with a small shop in the corner by the road, or without |
+  | Small shops | a row behind its lot, with one way in or two, or with a wing along the side; or end-on to the road with the lot beside it, one shop or two |
+  | Old main street | brick shops of one to three stories, 9 to 18 m wide, wall to wall at the sidewalk; their lot behind, by a drive between two of them |
+  | Apartments | a ring drive with buildings all round; buildings on one to three sides of an open lot; pairs of buildings in rows with a lot between |
+  | Sheds | docks at the side; docks behind |
+  | Small works | one or two metal buildings round a paved yard |
+  | Church | steeple or long side to the road; lot beside or behind |
+  | School | the staff's row between road and lane, or a lot beside the school; the buses stand at its doors |
+  | Fire station | two or three engines' doors on an apron of their own, the crew's cars beside |
+  | Town hall, police | one or two stories behind a lawn, the lot beside |
+
+- **People walk, too** (the user, 2026-12-29). A concrete walk leads from where the cars stand to every building's front, with a path to the doors. On a ring court's lawn stands a **clubhouse** with a path from the way in to its door and a **pool** behind it, 12.2 × 6.1 m in a deck 3 m wide; where homes are needed there instead, they stand there. The pool has no fence, since nothing in the town could break one and it would stand unhurt in the wreckage.
+- **No lane leads nowhere** (the user, 2026-12-29). A lane goes on to a street or another lane of its own lot, or ends at a curb. A dead end is at most 45.7 m long (150 ft, International Fire Code 503.2.5).
+- **Trucks fit** (the user, 2026-12-29). They have a way in of their own, 11 m wide, and a concrete court where a tractor with a 53 ft trailer can drive past the docks, back up to any of them and drive out forward (AASHTO's WB-67; TOWN-56). Docks stand side by side at the end where trucks come in, so that there are 36 m to go past the last one. A large store has two docks and two places for trailers behind it.
 - **Sites come before homes.** They are placed along their road, longest wish first, each where its whole rectangle is clear of roads, land highways keep clear and other sites; homes, trees, poles and driveways keep off them. A site that fits nowhere at its size tries the next smaller one, so that no zoned land stays empty (TOWN-35).
 - **A lot is made of straight strips** (pads): plain asphalt or concrete, painted stalls, and islands, each a rectangle at any angle. They are entries of the list that driveways are in, eight numbers each, told apart by a negative half-width. So the lookup, the paved share of the ground, the sending to other threads and the shader's textures stay as they are, and what is drawn is what the sim uses (TOWN-52).
   *Plain strips of one lot don't overlap*, so their shares add up; stalls and islands lie on top of them. A row of stalls is one entry, however long: its lines are every 2.74 m along it.
-- **Ways in** are wide driveways, 7.3 m and flared, from the lot's edge to the curb, square to the road.
+- **Ways in** are wide driveways, 7.3 m (11 m for trucks, a fire station's as wide as its doors) and flared, from the lot's edge to the curb, square to the road. They are concrete, as many cities ask between curb and property line, whatever the lot is.
 - **Typed buildings join and leave with their tile,** as homes do, but are built at once when it joins: there are at most a few dozen to a tile, and a storm breaks most of those it reaches. They stay open when the tile is left behind. Their numbers have a range of their own (Spec 08), so homes that join later move none.
 - **Their roughness is there before they are,** like the homes': a tile's sums count them as laid out, and what the storm did to them is laid over that (Spec 17).
-- **The small town.** Its highway is its main street. *Old middle:* shops wall to wall along both sides, facing the highway at the edge of the walk, their lots behind them off the side street. *Farther out along it:* shops of the years since on strips 46 m deep, each with a lane and two rows of stalls between it and the road. *Behind:* one school with its field, a church or more on corners of the old grid, one or two courts of apartments, a sheds' yard by the highway at the edge of town, and a mobile home park on the edge.
+- **The small town.** Its highway is its main street. *Old middle:* shops wall to wall along both sides, facing the highway at the edge of the walk, their lots behind them off the side street. *Farther out along it:* shops of the years since on strips 46 m deep, each with a lane and two rows of stalls between it and the road. *Behind:* one school, a church or more on corners of the old grid, the fire station and the town hall with the police (the user, 2026-12-29) near the middle, one or two courts of apartments, a sheds' yard by the highway at the edge of town, and a mobile home park on the edge.
   About one church to 500 people and one school to a town of this size *(estimate: Oklahoma's towns of 1,000 to 5,000 people mostly have one school site with all grades, or two, and more churches than that)*.
 - **The country.** One quarter section in four has a farmstead on a country road (Spec 25), and the hamlet at the crossing has its homes, a church and a shop or two. Barns and bins are plain shapes until slice E, with no damage of their own, and the app says so.
 
@@ -321,7 +339,7 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 
 | | Stalls | Where |
 |---|---|---|
-| Shops since 1950 | 4.3 per 100 m² of floor; supermarkets and large stores 5.1 | **between the shop and the main road,** in rows that lead to the doors, between a lane along the doors and one by the road. The strip is 118 m deep, so a large store's lot grows sideways: it's wider than the store, with rows beside it too. Small shops at the road stand in the same field |
+| Shops since 1950 | 4.3 per 100 m² of floor; supermarkets and large stores 5.1 | **between the shop and the main road,** in rows that lead to the doors, between a lane along the doors and one by the road. The strip is 151 m deep with the trucks' court behind the store, so its lot grows sideways: it's wider than the store, with rows beside it too. Small shops at the road stand in the same field |
 | Old main streets, shops from before 1950 | the 4.3, less the 45 or so that stand at the curb round a block, at least a dozen; never more than one double row a block. About 16 beside a row of old shops | in the middle of the block behind the shops, from one street in as far as they need, or **beside the first shop of a row.** The shops come first, then the lot: **no old shop stands alone on empty land, and none beside a car park made for ten** (the user, 2026-12-28) |
 | Offices | 3.7 per 100 m² (3.0 in large ones) | behind, in rows across the building's whole width, with the drive past one side; its front keeps a lawn |
 | Newer apartments | 1.5 a home | rows on both sides of the drive that goes round, between drive and buildings, and none farther than 60 m from its building |
@@ -329,7 +347,10 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 | Mobile homes | a car's place beside each home | on its lane, as now |
 | Industry | 1 per 93 m² for the first 1,900 m², then 1 per 460; works that make things 2 and 1 per 93 | cars in front or at one side, by the street. **Trucks have a court of their own** behind or at the other side: 40 m clear before the docks, 56 m with a row of parked trailers, one dock per 930 m² |
 | Schools | 1 for every 10 seats, 1 for every 4 in a high school | **at the building, never out by the road** (the user, 2026-12-28): both sides of the drive's end, in front of the doors; without a drive, along the building from the nearest street. No school stands where no street reaches |
-| Hospital, mall, churches | as in the mixed town (Spec 05) | the same |
+| Churches | 1 per 12 m² of the hall *(estimate, about one for four seats)* | beside it, or behind it by a drive past its side |
+| Fire station | 1 per 45 m² *(estimate: a crew of volunteers)* | beside it, apart from the engines' apron |
+| Town hall, police | as offices | beside it |
+| Hospital, mall | as in the mixed town (Spec 05) | the same |
 | Downtown | what fits in 15–25% of its land | in the middle of blocks behind the buildings, as in the mixed town, and a few whole small lots toward its edge. **No fields of cars.** High-rises' own garages come with that building type (Phase 18's list) |
 
 - **Every lot can be driven.** Each stall lies on an aisle and each aisle leads to the lot's way in from its street. On a main road, no two ways in are nearer each other than TxDOT allows, 61 m at 30 mph, 93 at 40, 110 at 45 and 130 at 50 or more, except along strips from before 1950: lots at least 66 m wide have one each, narrower neighbors share. None opens on a freeway or its ramps, and a shop's not on a neighborhood's street.
@@ -525,6 +546,10 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-51**: Typed buildings join a running storm with their tile: each keeps the number it got, whatever joins later, every thread has the same ones under the same numbers, and the ground's roughness is the same just before a tile joins and just after.
 - **TOWN-52**: A lot is drawn as the sim has it: at any angle, from any height and distance, the shader's text and the lookup agree on lot, concrete, island, stall line and way in, and the paved share of a cell is what is paved in it.
 - **TOWN-53**: Parked vehicles stand whole in a stall, at a dock or in the trailers' row, nose or tail to the line they face, at any angle, as many as Spec 23's shares give, and none on another, a building or an island.
+- **TOWN-54**: Every building of a site has a walk from its lot to its front, no walk ends in the grass, and no tree stands on one. A clubhouse has a path from the way in to its door; a pool lies whole in its deck, at least 2.5 m* from grass and walls.
+- **TOWN-55**: No lane of a lot runs out into the lawn: every end of one is a street, another lane or a curb.
+- **TOWN-56**: A tractor with a 53 ft trailer drives in by the trucks' way, backs up to every dock and every trailer's place with all the others taken, and drives out forward, always on open pavement. A court 7.3 m deep is found out.
+- **TOWN-57**: Of 12 sites of one layout no two are the same to half a meter, and at least five* differ at a glance: in side, size, or number of buildings or ways in.
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
@@ -630,8 +655,14 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 38. **Lots inside the driveways' entries** (slice D), as walks are (decision 21): no new list, texture or message, and one more branch in the shader where a lot is. Lists of their own would have needed a place in each of the six things that carry a tile's roads.
 39. **Typed buildings built as their tile joins,** not on demand like homes (slice D): a tile has 0 to 40 of them against 180 homes, and what the storm reaches it mostly breaks. *(Revisit with downtowns, slice F.)*
 40. **Sites turned as a whole** (slice D): the mock-up laid stalls out beside their road and had them cut by it at an angle. On straight axes of its own a lot can be checked once, and is as right at 137° as at 0°.
+41. **Several plans of each kind, drawn by hand, rather than one that bends** (slice D): each can be checked for what a driver, a truck and a walker need, and they look unlike each other, which a stretched one doesn't.
+42. **Lane ends closed by the islands of the outer rows** (slice D): they go on to the lot's edge, so there is no dead corner of pavement and nothing new to draw.
+43. **A pool is paint** (slice D): what falls in stays on the surface, and to the wind it is as smooth as pavement. A hollow in the ground for one pool would touch every thread that asks for the ground's height.
+44. **Fire station and town hall from the types there are** (slice D): a metal building with its doors side by side, and a low brick one. The EF scale has no indicator of its own for either, so they are rated as those. No engines or police cars yet.
 
 ## Changelog
+
+- v0.40 (2026-12-29, slice D, the user on the first three sites and on what a town needs): 14 layouts instead of 3; walks, clubhouse with its pool, closed lane ends, room for trucks, an old main street, church, school, fire station, town hall with the police (Slice D; Parking; TOWN-54 to 57; decisions 41 to 44). Large stores' strips are 151 m deep. **Cost:** none per step; a site is laid out in 1 to 10 ms, once, by the thread that lays out ahead (*to be timed in a whole town*).
 
 - v0.39 (2026-12-29, slice D): sites, lots, the small town and the country (new section; decisions 38 to 40); TOWN-51 to 53 new; TOWN-16's opening view waits for slice F. Slice D's part approved. **Cost:** under Cost.
 - v0.38 (2026-12-29, slice C): a home opened again in a tile that was left is put away at the tile's next turn (Left behind; TOWN-29). Nothing did, so it stayed open, 22 kB, until the storm or something fast came back; found on the 15 km path. No result changes. **Cost:** one look at each home of a left tile every 6 s.

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.64) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.65) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -807,6 +807,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.65 (2026-12-29, Phase 16 slice D): a pool in the road shader, water within a pale rim, drawn on its deck as islands are on a lot (REND-49, Spec 24 TOWN-52). **Cost:** one more comparison for each entry of a lot; none elsewhere. Approved.
 - v1.64 (2026-12-29, Phase 16 slice D): lots at any angle in the road shader: asphalt, concrete, islands and stall lines, each edge and line by the pixel's size across it, and lots seen from afar by their own outline as long as a road would be (REND-49, Spec 24 TOWN-52). **Cost:** one branch for each entry of the drives' list; at most 0.1 ms of a picture (*target*). Approved.
 - v1.63 (2026-12-29, from `main`, where it was v1.53 and decision 30): the funnel, its dust and the updraft's bands no longer turn backwards while the tornado widens or weakens (REND-70, decision 34). Found by the user. **Cost:** none to speak of, a few additions a draw; no work in the physics step. Approved.
 - v1.62 (2026-12-29, Phase 16 slice C, the user): roads seen from street level (REND-49). Two faults: a road some hundred meters ahead was blended into the grass, since a pixel counted as wide as it is long; and the small corner pieces of a crossing were given the concrete share of a road 2 m wide, so that crossings had gray patches, from the air too.

@@ -66,7 +66,7 @@ beforeAll(async () => {
 describe("typed buildings in a town built as it comes", () => {
   test("TOWN-51: they join with their tile, each keeps its number, and every engine has the same ones as damaged as they are", () => {
     const { blocks, buildings } = run.sim.world;
-    expect(blocks.length).toBe(13);
+    expect(blocks.length).toBe(14);
     expect(blocks.filter((b) => b.dod >= 5).length).toBeGreaterThan(1);
     expect(moved).toBe(0);
     expect(buildings.length).toBeLessThan(FIRST_BLOCK);

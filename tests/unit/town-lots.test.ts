@@ -5,8 +5,11 @@ import type { Stretch } from "../../src/core/terrain/roads";
 import { onLot, onStallLine, surfaceAt } from "../../src/core/terrain/paving";
 import { TOWN_VIEW } from "../../src/config/render";
 import { draws } from "../../src/sim/towns/draws";
+import { TILE } from "../../src/config/towns";
 import { STREETS } from "../../src/config/terrain";
-import { LAYOUTS } from "../../src/sim/towns/sites";
+import { blockToWorld } from "../../src/core/blocks/layout";
+import { example } from "../../src/sim/towns/example";
+import { fromSite, LAYOUTS, siteCorners, sitesMeet } from "../../src/sim/towns/sites";
 import type { LotPad, Site } from "../../src/sim/towns/sites";
 import { lotVehicles, stallsOf } from "../../src/sim/vehicles";
 import { STREET_COLOR } from "../../src/render/streets";
@@ -84,13 +87,44 @@ describe("Spec 24 — sites and lots", () => {
     }
   });
 
+  test("TOWN-44, TOWN-51: side by side in the town that shows every layout, each site lies whole in its own tile, on no other and on no road", () => {
+    const { tiles } = example(true);
+    const all: (Site & { tile: string })[] = [];
+    for (let j = 0; j < tiles.nx; j++) for (let i = 0; i < tiles.nx; i++) all.push(...tiles.sitesOf!(i, j).map((q) => ({ ...q, tile: `${i} ${j}` })));
+    expect(new Set(all.map((q) => q.kind)).size).toBe(10);
+    expect(all.length).toBeGreaterThan(30);
+    all.forEach((q, k) => {
+      for (const c of siteCorners(q)) expect(`${Math.floor((c.x - tiles.x0) / TILE)} ${Math.floor((c.z - tiles.z0) / TILE)}`, `${q.kind} ${k}`).toBe(q.tile);
+      expect(all.filter((o, m) => m > k && sitesMeet(q, o)).map((o) => o.kind), `${q.kind} ${k}`).toEqual([]);
+    });
+    const ids = all.flatMap((q) => q.blocks.map((b) => b.id));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("TOWN-44: whether two pieces of land meet, at any angle, is what their ground says", () => {
+    const rng = createRng(5);
+    let met = 0;
+    for (let k = 0; k < 400; k++) {
+      const land = () => ({ x: 120 * rng(), z: 120 * rng(), yaw: 7 * rng(), w: 20 + 60 * rng(), d: 20 + 60 * rng() });
+      const [p, q] = [land(), land()];
+      let near = Infinity;
+      for (let a = 0; a <= 24; a++) for (let b = 0; b <= 24; b++) {
+        const o = blockToWorld(p, (a / 24 - 0.5) * p.w, 0, (b / 24) * p.d);
+        near = Math.min(near, fromSite(q, o.x, o.z));
+      }
+      if (near === 0) (met++, expect(sitesMeet(p, q), `${k}`).toBe(true));
+      else if (near > 4) expect(sitesMeet(p, q), `${k}`).toBe(false);
+    }
+    expect(met).toBeGreaterThan(60);
+  });
+
   test("TOWN-57: no two sites of a layout are alike: in size, buildings, islands, ways in or sides", () => {
     for (const name of NAMES) {
       const list = some(0, 12, [name]).map((s) => ({ ...s, x0: s.x }));
-      const looks = list.map((s) => [s.w, s.d, ...s.blocks.flatMap((b) => [b.x - s.x0, b.width, b.stories ?? 1])].map((v) => Math.round(v)).join());
+      const looks = list.map((s) => [s.w, s.d, ...s.blocks.flatMap((b) => [b.x - s.x0, b.width, b.depth, b.stories ?? 1]), ...s.pads.filter((q) => q.kind === "stalls").map((q) => q.length)].map((v) => Math.round(2 * v)).join());
       expect(new Set(looks).size, name).toBe(list.length);
       // Two that differ in a way one sees from the road: which side things are on, how many buildings, or how large.
-      const marks = list.map((s) => [Math.sign(s.ways[0]!.x - s.x0), s.blocks.length, s.ways.length, Math.round(s.w / 12)].join());
+      const marks = list.map((s) => [Math.sign(s.ways[0]!.x - s.x0), s.blocks.length, s.ways.length, Math.round(s.w / 12), Math.round(s.d / 12)].join());
       expect(new Set(marks).size, name).toBeGreaterThan(4);
     }
   });

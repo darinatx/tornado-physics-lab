@@ -337,7 +337,7 @@ describe("Spec 24 — the typed buildings of a generated town as they are drawn"
     const view = createTownView(source, source.head!, () => {});
     const { i, j } = town.at(-116, 52);
     const typed = town.tile(i, j).blocks;
-    expect(typed.length).toBe(13);
+    expect(typed.length).toBe(14);
     const span = { homes: [0, 0], trees: [0, 0], poles: [0, 0], cars: [0, 0], blocks: [0, typed.length] };
     const world = { tiles: [{ i, j, ...span }], altered: { homes: [], at: [] } } as unknown as Joined;
     const look = (c: THREE.PerspectiveCamera, far: number, w: Joined | null) => {

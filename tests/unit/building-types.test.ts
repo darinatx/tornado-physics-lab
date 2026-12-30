@@ -5,7 +5,7 @@ import { CP, CPI } from "../../src/config/buildings";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
 import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, createBlocks, faceCos, rateBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { bayCounts, blockColumns, blockToWorld, buildingSpecs, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
+import { bayCenter, bayCounts, blockColumns, blockToWorld, buildingSpecs, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
 import { bayCapacity, frameCapacity, frameLoad, frameShear, pFree, pTop, roofUplift, roomCpi, roomOpenings } from "../../src/core/blocks/loads";
 import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, buildingLosses, destroyedFrom, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
@@ -93,6 +93,22 @@ describe("Spec 22 — building types", () => {
       expect(a.total.hvac).toBe(t.hvacPer === "shop" ? a.rooms : t.hvacPer ? Math.max(1, Math.round((a.width * a.depth) / t.hvacPer)) : 0);
       expect(a.frames.length).toBe(t.family === "metal" ? nx + 1 : 0);
     });
+  });
+
+  test("BLDG-01: overhead doors side by side stand one bay from the corner at the end they are asked for (v1.23), and nowhere else does anything change", () => {
+    for (const type of ["bigBox", "warehouse", "metalBuilding"] as const)
+      for (const docks of [3, -3, 1, -2]) {
+        const spec = { ...randomBlockSpec(type, 1, createRng(4), 0, 0, 0), docks };
+        const { bays } = createBlockBuilding(spec);
+        const { nx } = bayCounts(spec);
+        const at = bays.filter((w) => w.door).map((w) => ({ face: w.face, x: bayCenter(spec, w, 0).x * Math.sign(docks) })).sort((a, b) => b.x - a.x);
+        expect(at.length, type).toBe(Math.abs(docks));
+        const bay = spec.width / nx;
+        at.forEach((d, k) => {
+          expect(d.face).toBe(BLOCK_TYPES[type].doors!.face);
+          expect(d.x).toBeCloseTo(spec.width / 2 - (k + 1.5) * bay, 6);
+        });
+      }
   });
 
   test("BLDG-02: wall and roof coefficients by face, direction and zone; nearest samples", () => {
