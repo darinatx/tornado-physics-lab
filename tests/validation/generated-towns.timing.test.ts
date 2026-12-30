@@ -7,8 +7,8 @@ import type { TownCost } from "../harness/townCost";
 
 /** Over the budget by this much still passes (BLDG-15). */
 const SPREAD = 1.1;
-/** Over that and accepted by the user (2026-12-30; Spec 24 v0.47): the heavy engine across small town 10's main street, whose old brick comes down whole. 4.43 ms when accepted; two runs differ by some 0.03. */
-const ACCEPTED: Record<string, number> = { "small:10 90 heavy": 4.5 };
+/** Over that and accepted by the user (2026-12-30; Spec 24 v0.49): the heavy engine across small town 10's main street, whose old brick comes down whole, and over small town 11. 5.04 and 4.63 ms when accepted. */
+const ACCEPTED: Record<string, number> = { "small:10 90 heavy": 5.1, "small:11 60 heavy": 4.7 };
 
 /** The same homes, once in a major metro (216 tiles across) and once in a town that ends past the storm's reach and the ground its wind depends on: it asks for tiles up to six out, and seven are left. */
 const PLACE = { cost: true, town: "major:1", heading: 60, focus: { x: 0, z: 0 } } as const;
