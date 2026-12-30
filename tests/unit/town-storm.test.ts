@@ -170,7 +170,10 @@ describe("a storm that leaves and comes back", () => {
   // (Last: it goes on with the run.)
   test("TOWN-29: a home that something creeping past opened again after its tile was left is put away at the tile's next turn", () => {
     const { sim } = folded;
-    const t = sim.world.tiles.find((o) => o.left && o.homes[1] > o.homes[0])!;
+    // (By now it may be back over every tile: until it has left one behind.)
+    const away = () => sim.world.tiles.find((o) => o.left && o.homes[1] > o.homes[0]);
+    while (!away() && sim.time < 75) sim.advance(1 / 60);
+    const t = away()!;
     const h = sim.world.buildings[t.homes[0]] as TownHome;
     expect(h.panels.length).toBeGreaterThan(0);
     expect(h.open).toBe(true);

@@ -24,15 +24,15 @@ export interface TownPlan {
   c: number;
   n: number;
   q: number;
-  x0: number;
-  z0: number;
+  readonly x0: number;
+  readonly z0: number;
   use: Uint8Array;
   age: Uint8Array;
   /** The built-up ones, in the order they were built up. */
   cells: number[];
   /** How many homes it has, and the area built up (km²). */
   homes: number;
-  area: number;
+  readonly area: number;
   /** The main road along each tile edge: [along x, along z], (n/q + 1)² of them, by its lower end. */
   roads: [(MainRoad | null)[], (MainRoad | null)[]];
   /** How much of each cell's land highways and ramps leave (0 to 1). */
@@ -40,6 +40,20 @@ export interface TownPlan {
   /** The ways on, off and across its highways, and the land they need. */
   access: Access;
 }
+
+/**
+ * A plan's fractional numbers: its corner (m) and its area (km²), read from an array of their own. Written as plain fields of an object literal, two
+ * plans now and then came to share one stored number, and planning the next town moved an earlier one's corner: a fault of V8 14.1's Maglev compiler
+ * (Node 25.8), in about one run of five that planned 26 towns, and in none with that compiler off or with the numbers kept like this.
+ */
+interface Measured {
+  measures: Float64Array;
+}
+const FRACTIONS: PropertyDescriptorMap = {
+  x0: { enumerable: true, get(this: Measured) { return this.measures[0]; } },
+  z0: { enumerable: true, get(this: Measured) { return this.measures[1]; } },
+  area: { enumerable: true, get(this: Measured) { return this.measures[2]; } },
+};
 
 /** A number from 0 to 1 that belongs to a place. */
 const chance = (s: number, i: number, j: number) => mix(s, i, j) / 4294967296;
@@ -181,7 +195,9 @@ export function planTown(type: TownType, number: number): TownPlan {
       for (const k of own) age[k] = e;
     }
 
-  const plan: TownPlan = { type, number, survey, centers: towns, highways, c, n, q, x0, z0, use, age, cells, homes: 0, area: cells.length * c * c * 1e-6, roads: [[], []], room: new Float32Array(n * n).fill(1), access: null! };
+  const measures = Float64Array.of(x0, z0, cells.length * c * c * 1e-6);
+  const rest: Omit<TownPlan, "x0" | "z0" | "area"> = { type, number, survey, centers: towns, highways, c, n, q, use, age, cells, homes: 0, roads: [[], []], room: new Float32Array(n * n).fill(1), access: null! };
+  const plan = Object.defineProperties(Object.assign(rest, { measures }), FRACTIONS) as unknown as TownPlan;
   const ways = new MainRoads(plan);
   plan.access = ways.access;
   plan.roads = ways.roads;

@@ -475,7 +475,9 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
     if (k.hurt) return k.hurt;
     const g = vehicleShape(k.kind, true, HURT_EDGE[k.kind]).geometry(VEHICLES[k.kind].height);
     for (const name of DENTS) g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(k.ids.length * 4), 4).setUsage(THREE.DynamicDrawUsage));
-    return (k.hurt = mesh(g, bent(k.kind), k.ids.length));
+    k.hurt = mesh(g, bent(k.kind), k.ids.length);
+    k.hurt.name = `${k.kind}-hurt`;
+    return k.hurt;
   }
 
   function build(yard: VehicleYard): void {

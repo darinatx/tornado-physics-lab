@@ -330,6 +330,29 @@ describe("Spec 24 — a generated town as it is drawn", () => {
   });
 });
 
+/** What a view draws from `c`: the simple boxes (place and size), and the places of the parts whose shape has so many corners (a box: 24). */
+const lookIn = (view: ReturnType<typeof createTownView>, corners = 24) => (c: THREE.PerspectiveCamera, far: number, w: Joined | null) => {
+  for (let k = 0; k < 2000; k++) {
+    view.update(c, { ...eyeOf(c), far }, 1080, w);
+    if (view.complete && !view.stats().waiting && (!far || view.stats().full)) break;
+  }
+  const [boxes, parts]: [number[][], number[][]] = [[], []];
+  for (const g of view.group.children as THREE.Group[])
+    for (const o of g.children as THREE.Mesh[]) {
+      if (!g.visible || !o.visible) continue;
+      const packed = o.geometry.attributes.aBox as THREE.InterleavedBufferAttribute | undefined;
+      if (packed) {
+        const u = packed.data.array as Uint32Array;
+        for (let k = 0, q = packed.offset; k < (o.geometry as THREE.InstancedBufferGeometry).instanceCount; k++, q += 8)
+          if (u[q + 2]) boxes.push([(u[q]! | 0) / 100 + g.position.x, (u[q + 1]! | 0) / 100 + g.position.z, (u[q + 2]! & 0xffff) / 100, (u[q + 2]! >>> 16) / 100]);
+      } else if ((o as THREE.InstancedMesh).isInstancedMesh && (o.geometry as THREE.BufferGeometry).attributes.position!.count === corners) {
+        const e = (o as THREE.InstancedMesh).instanceMatrix as unknown as THREE.InterleavedBufferAttribute;
+        for (let k = 0; k < (o as THREE.InstancedMesh).count; k++) parts.push([e.data.array[e.offset + 16 * k + 12]! + g.position.x, e.data.array[e.offset + 16 * k + 14]! + g.position.z]);
+      }
+    }
+  return { boxes, parts };
+};
+
 describe("Spec 24 — the typed buildings of a generated town as they are drawn", () => {
   test("TOWN-51, TOWN-26: each stands once, from near in all its parts and from far as a box of its size, and is left to the storm's own layer once its tile has joined", () => {
     const town = wholeTown("small:0");
@@ -340,27 +363,7 @@ describe("Spec 24 — the typed buildings of a generated town as they are drawn"
     expect(typed.length).toBe(14);
     const span = { homes: [0, 0], trees: [0, 0], poles: [0, 0], cars: [0, 0], blocks: [0, typed.length] };
     const world = { tiles: [{ i, j, ...span }], altered: { homes: [], at: [] } } as unknown as Joined;
-    const look = (c: THREE.PerspectiveCamera, far: number, w: Joined | null) => {
-      for (let k = 0; k < 2000; k++) {
-        view.update(c, { ...eyeOf(c), far }, 1080, w);
-        if (view.complete && !view.stats().waiting && (!far || view.stats().full)) break;
-      }
-      const [boxes, parts]: [number[][], number[][]] = [[], []];
-      for (const g of view.group.children as THREE.Group[])
-        for (const o of g.children as THREE.Mesh[]) {
-          if (!g.visible || !o.visible) continue;
-          const packed = o.geometry.attributes.aBox as THREE.InterleavedBufferAttribute | undefined;
-          if (packed) {
-            const u = packed.data.array as Uint32Array;
-            for (let k = 0, q = packed.offset; k < (o.geometry as THREE.InstancedBufferGeometry).instanceCount; k++, q += 8)
-              if (u[q + 2]) boxes.push([(u[q]! | 0) / 100 + g.position.x, (u[q + 1]! | 0) / 100 + g.position.z, (u[q + 2]! & 0xffff) / 100, (u[q + 2]! >>> 16) / 100]);
-          } else if ((o as THREE.InstancedMesh).isInstancedMesh && (o.geometry as THREE.BufferGeometry).attributes.position!.count === 24) {
-            const e = (o as THREE.InstancedMesh).instanceMatrix as unknown as THREE.InterleavedBufferAttribute;
-            for (let k = 0; k < (o as THREE.InstancedMesh).count; k++) parts.push([e.data.array[e.offset + 16 * k + 12]! + g.position.x, e.data.array[e.offset + 16 * k + 14]! + g.position.z]);
-          }
-        }
-      return { boxes, parts };
-    };
+    const look = lookIn(view);
     const c = camera([-60, 300, 300], [-60, 0, 0]);
     const far = look(c, 0, null).boxes;
     expect(far.length).toBe(typed.length);
@@ -380,6 +383,37 @@ describe("Spec 24 — the typed buildings of a generated town as they are drawn"
     expect(look(c, 0, world).boxes.length).toBe(0);
     expect(look(c, FAR, world).parts.filter((p) => typed.some((b) => within(b, p))).length).toBe(0);
     expect(look(c, 0, null).boxes.length).toBe(typed.length);
+    view.dispose();
+  });
+
+  test("TOWN-58, TOWN-26: a farmstead's barns and bins stand once each, from near and from far, and go on standing once its tile has joined, with its house left to the storm's own layer only when something has happened to it", () => {
+    const town = wholeTown("small:1");
+    const source = directSource("small:1");
+    const view = createTownView(source, source.head!, () => {});
+    const [i, j] = [16, 14];
+    const { homes, sheds } = town.tile(i, j);
+    const bins = sheds.filter((b) => b.kind === "bin");
+    expect([homes.length, bins.length, sheds.length - bins.length]).toEqual([1, 3, 2]);
+    const [h] = homes;
+    const span = { homes: [0, 1], trees: [0, 0], poles: [0, 0], cars: [0, 0], blocks: [0, 0] };
+    const world = (at: number[]) => ({ tiles: [{ i, j, ...span }], altered: { homes: [], at } }) as unknown as Joined;
+    const c = camera([h!.x + 60, 60, h!.z + 90], [h!.x, 0, h!.z]);
+    const at = (l: readonly number[][], b: { x: number; z: number }, r = 0.03) => l.filter(([x, z]) => Math.hypot(x! - b.x, z! - b.z) < r).length;
+    // A cylinder's or a cone's corners: 21 round its foot and 21 round its top. (A bin's wall, its roof and the little cap on it.)
+    const near = lookIn(view, 42);
+    const look = lookIn(view);
+    for (const w of [null, world([]), world([0])]) {
+      const far = look(c, 0, w).boxes;
+      for (const b of sheds) expect(at(far, b), b.kind).toBe(1);
+      expect(at(far, h!)).toBe(w?.altered.at.length ? 0 : 1);
+      const { boxes, parts } = near(c, FAR, w);
+      // (Other farms are in view far off.)
+      for (const b of sheds) expect(at(boxes, b), b.kind).toBe(0);
+      for (const b of bins) expect(at(parts, b)).toBe(3);
+      const flat = look(c, FAR, w).parts;
+      // (A barn's walls and the two sides of its roof, its door on them.)
+      for (const b of sheds.filter((o) => o.kind !== "bin")) expect(at(flat, b, b.width / 2 + 0.2)).toBeGreaterThanOrEqual(5);
+    }
     view.dispose();
   });
 });

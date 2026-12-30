@@ -3,6 +3,7 @@
  */
 import * as THREE from "three";
 import { beforeAll, describe, expect, test } from "vitest";
+import { isLead } from "../../src/core/blocks/layout";
 import { allFailures } from "../../src/core/damage/building";
 import type { Sim } from "../../src/sim/loop";
 import type { Report } from "../../src/sim/report/report";
@@ -138,15 +139,18 @@ describe("the page's copy of a storm over a town built as it comes", () => {
     for (const c of compared.slice(1)) expect(c.seen).toBeGreaterThan(100);
   });
 
-  test("REP-30: the storm report has every home that joined, with its wind, damage history and failures, and says that it counts those near the storm", () => {
+  test("REP-30: the storm report has every home and typed building that joined, with its wind, damage history and failures, and says that it counts those near the storm", () => {
     const { buildings } = run.sim.world;
+    // (A building of several blocks has one entry.)
+    const blocks = run.sim.world.blocks.filter(isLead);
     const open = () => buildings.map((b) => (b as TownHome).open);
     const were = open();
     const report = services.report!("preview", null) as Report;
     expect(open()).toEqual(were);
     const { record } = report;
-    expect(record.buildings.map((b) => b.id)).toEqual(buildings.map((b) => b.id));
-    const hurt = record.buildings.filter((b) => b.dod > 0);
+    expect(blocks.length).toBeGreaterThan(20);
+    expect(record.buildings.map((b) => b.id)).toEqual([...buildings, ...blocks].map((b) => b.id));
+    const hurt = record.buildings.slice(0, buildings.length).filter((b) => b.dod > 0);
     expect(hurt.length).toBeGreaterThan(20);
     // Some of them in tiles that joined later on.
     expect(hurt.some((b) => b.index >= run.sim.world.tiles[4]!.homes[0])).toBe(true);
@@ -158,9 +162,10 @@ describe("the page's copy of a storm over a town built as it comes", () => {
       expect(b.peak10).toBeGreaterThan(0);
       expect(b.closestEdge).not.toBeNull();
     }
-    expect(record.debris.impacts.byHouse.length).toBe(buildings.length);
-    expect(report.stats.total).toBe(buildings.length);
-    expect(renderReport(report)).toContain(`of the ${buildings.length} buildings the storm came near were damaged`);
+    const all = buildings.length + blocks.length;
+    expect(record.debris.impacts.byHouse.length).toBe(all);
+    expect(report.stats.total).toBe(all);
+    expect(renderReport(report)).toContain(`of the ${all} buildings the storm came near were damaged`);
   });
 
   test("TOWN-26: the homes to draw by themselves are those something has happened to, each once, and their parts are put away again", () => {
