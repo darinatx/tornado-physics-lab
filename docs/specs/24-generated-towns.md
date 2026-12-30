@@ -642,7 +642,9 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **Draw calls:** far tiles are drawn in runs through a town's one buffer, near ones in runs of cells.
 - **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
 - **The town's map:** one small picture, drawn from the plan when the town is made, and a line over it. Nothing per step.
-- **The land** (slice D2, *targets*): a tile's ground map at most 4 ms and its colors 2 ms, once, on the threads that lay tiles out; 53 MB of graphics memory for the colors *(worked out)*; nothing a step but one look in an array for each new 2 m cell of the ground marks. COSTFIGURES
+- **The land** (slice D2, *targets*): a tile's ground map at most 4 ms and its colors 2 ms, once, on the threads that lay tiles out; 53 MB of graphics memory for the colors *(worked out)*; nothing a step but one look in an array for each new 2 m cell of the ground marks.
+  *Measured* on an Apple M5, built as the app is: the ground map 1.1 to 2.6 ms a tile and its colors 0.6 to 0.8 (medians, three types). Small town 1 with an EF4 running, 1920 × 1080: 100% of frames on time from all five cameras, first picture after 2.5 s, 482 MB for the page and 355 MB of graphics memory.
+  *Heavy engine* (old and new code side by side, quiet machine): over six slightly shifted storms across the busiest small towns 2% slower on average, between 3% faster and 7% slower, so within chance. In TOWN-18's own storms it takes 5.04 ms over small town 10 (before the slice, the same day: 4.62) and 4.63 over town 11 (4.35), over the 4.5 and 4.4 allowed.
 
 - **Far from the origin** *(measured in slice C)*: the heavy engine's recorded input of an EF4 over the mixed town (its first 1,500 steps), replayed with the whole town moved out, all five side by side:
 

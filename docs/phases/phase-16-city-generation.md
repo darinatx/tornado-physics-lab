@@ -619,3 +619,45 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 **For the next slices**
 - D2 comes next: where town meets country. Barns and bins stand as plain shapes, and a storm passes through them, until slice E.
 - Light scraps at corners (BL-154, BL-147) are now seen in about one pass in four: worth deciding at the review.
+
+### D2 — Where town meets country (2026-12-30)
+
+**What a town's edge is now** (Spec 24 v0.48, *Where town meets country*). The land is cut up by who keeps it, no longer by the plan's squares. Every tile has a map of its ground, a point every 4.2 m: mowed grass, rough grass, pasture, hay, wheat, young rows or bare soil.
+- *Fields* are cut from quarter sections: 3 to 12 ha near the last homes, whole fields a kilometer out. Near town more is pasture and rough grass; on about a fifth of a town's surroundings a large field comes right up to it, as at a new subdivision.
+- *Creeks* wind through the country with uncut grass and trees along them, and grassed waterways curve through some of the cropland. The water isn't drawn.
+- *Trees* stand on the lines between fields, by creeks, in groves and in parks: 154 to 233 a km² of open country, where the plan's rows had 275 to 295. Kansas has far fewer windbreaks than slice D gave it.
+- *Colors* are measured from aerial photographs taken in May. Where mowed land ends the color changes by 0.03 to 0.04 (OKLab) on average; the old lawn was 2.7 times as green as the fields.
+- *One answer* (TOWN-61): the picture, the wind's roughness (Spec 17 v1.15) and the tornado's marks (Spec 19 v1.11) all read that map. Pasture is pushed over like a lawn, wheat and hay lodge and snap, bare soil is only scoured.
+- *The mixed town and the houses-only town* have the same look, and nothing else of it: their roughness, trees and marks are as they were, to the last bit.
+
+**Shown to the user:** small town 1's edge first, from the road and from the air, then all five types, then the two hand-made towns ("do all 7"). "Yes, go on" to the look of all seven (2026-12-30). On the way the mixed town lost its roads for an hour: the ground's look had come to 17 textures, and a graphics card allows 16. A test counts them now (TOWN-65).
+
+**Figures** (Apple M5):
+
+| | Before the slice | Now | Limit |
+|---|---|---|---|
+| Frames on time, small town 1 (opening, chaser, street, 100 m above, quick turns) | | 100% in all five | 95% |
+| First picture | | 2.5 s | 5 s |
+| Page memory after loading | | 482 MB | 2.5 GB |
+| Graphics memory | | 355 MB | 500 MB |
+| Laying out a tile's ground, and its colors | | 1.1 to 2.6 ms, 0.6 to 0.8 | 4 and 2 |
+| Heavy engine, small town 10, TOWN-18's storm (timed the same day) | 4.62 ms | **5.04** | 4.5 |
+| Heavy engine, small town 11, TOWN-18's storm (the same day) | 4.35 ms | **4.63** | 4.4 |
+| Heavy engine, six shifted storms over both, old and new side by side | | +2% (−3 to +7) | |
+
+- **TOWN-18 misses at two of three places.** The slice adds nothing to the engine's work itself: over six storms shifted by a millimeter or a few it is 2% slower, which is chance. The two storms the test happens to use drop their debris less luckily now. The old code, too, read 4 to 5% slower this day than when its figures were accepted.
+- **TOWN-17 fails once in 13 storms** (small town 7): a 560 kg piece of a home's roof, tipped up by the wind against the edge of the next home's upper floor, went through that edge, its middle 27 cm inside it. It is BL-145, known since Phase 15 and parked, now seen in a storm for the first time. With the guard on a piece's middle always on for this one piece, as BL-145 suggests, the same storm has no crossing. Not fixed here: it would change the hand-made towns' storms as well.
+- **What the new land changes in a storm** (`compare` over small town 1's edge, EF4 wedge, 8 seeds, 30 s, homes the same): 5.3 homes destroyed instead of 3.1 and 0.1 of a step more damage to typed buildings. There are fewer trees to break the wind at the edge (386 down instead of 612) and the open country is smoother. Peak wind at buildings +0.06 mph on average. Homes over whole towns still have the damage the calibration gives them (TOWN-20: 0.72 DOD over the same home alone, 0.72 before).
+
+**Tests:** TOWN-59 and 61 to 65, TERR-34 and 35. `verify:fast` passes (1,357 tests). The hand-made towns run as at the slice's start to the last bit (`npm run same -- b3738e5`, both). No speed test on the mixed town, by the user's word. Not measured: graphics memory over a major metro (some 460 MB *(estimate)*: 405 along slice C's path and 53 for the ground's colors) and page memory after a 20 km path (TOWN-30, slice G).
+
+**What it taught**
+- *One texture too many takes the roads away without an error anyone sees.* The app says it in the console only. Whatever has a fixed limit deserves a count in a test.
+- *Look for the reason before moving the line.* The test for straight sides first found bare edges of 25 to 84 m. All of them had a cause (a street's strip, a large lot's back line, a creek's bank), so the test learned the causes and its 10 m stayed.
+- *Measure a script the way the app is built.* Run directly, laying out the ground seemed to take 7 to 8 ms a tile; built as the app is, 2.4 to 4.
+- *Ask in order.* Half the time went into the same four random numbers, worked out anew at every point. Keeping the last ones halved it and changed no byte.
+- *One storm is one throw of the dice.* The timed test's storm came out 9% slower, six others beside it 2%. A limit held against a single storm can fail or pass by luck.
+
+**For the next slices**
+- *E:* only a farmstead's yard is mowed, from its site's kept land. New barns bring theirs with their site.
+- *F and G:* idle shop, works and downtown land lies in lots, mostly rough or mowed, and gives way by itself where buildings come to stand.
