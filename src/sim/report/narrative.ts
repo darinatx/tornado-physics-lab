@@ -7,7 +7,8 @@ import type { BuildingRecord, StormRecord, TrackSample } from "../stormRecord";
 import { BLOCK_TYPES } from "../../config/blockTypes";
 import { isDestroyed } from "../../core/blocks/rating";
 import { compassOf } from "../stormRecord";
-import { compassWord, distText, mphOf, placeText, speedText, timeText, widthText } from "./format";
+import { compassWord, distText, mphOf, placeDist, placeText, speedText, timeText, widthText } from "./format";
+import { roadsNear } from "./places";
 import type { Survey, SurveyPoint } from "./survey";
 
 /** Radius (m) around the rating point counted as the worst-hit area. */
@@ -23,6 +24,12 @@ export function placeOf(x: number, z: number, center: { x: number; z: number }):
   const dx = x - center.x;
   const dz = z - center.z;
   return { distance: Math.hypot(dx, dz), compass: COMPASS16[Math.round(compassOf(dx, dz) / 22.5) % 16]! };
+}
+
+/** A place with the roads round it, where they have names. */
+export function placeIn(record: Pick<StormRecord, "townCenter" | "place">, x: number, z: number): ReturnType<typeof placeOf> & { roads?: string } {
+  const roads = roadsNear(record.place, x, z, placeDist);
+  return { ...placeOf(x, z, record.townCenter), ...(roads ? { roads } : {}) };
 }
 
 interface Facts {
@@ -69,7 +76,7 @@ const siteText = (p: SurveyPoint): string => (p.type ? `a ${BLOCK_TYPES[p.type].
 
 /** Each sentence by its rule, keyed so the summary can pick its own. */
 function sentences(record: StormRecord, survey: Survey): Record<string, string> {
-  const c = record.townCenter;
+  const where = (x: number, z: number) => placeText(placeIn(record, x, z));
   const { on, last, dissipated } = facts(record);
   const mixed = record.buildings.some((b) => b.type);
   const out: Record<string, string> = {};
@@ -83,7 +90,7 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
   const turn = trackTurn(record);
   // a storm-steered track's heading is the storm's motion, before the turn (REP-21)
   const heading = turn ? turn.before : f.x !== end.x || f.z !== end.z ? compassOf(end.x - f.x, end.z - f.z) : f.heading;
-  out.formed = `The tornado formed ${placeText(placeOf(f.x, f.z, c))} ${timeText(f.t)} into the run and moved ${compassWord(COMPASS16[Math.round(heading / 22.5) % 16]!)} at about ${speedText(mphOf(speed))}.`;
+  out.formed = `The tornado formed ${where(f.x, f.z)} ${timeText(f.t)} into the run and moved ${compassWord(COMPASS16[Math.round(heading / 22.5) % 16]!)} at about ${speedText(mphOf(speed))}.`;
   const peak = Math.max(...on.map((t) => t.peak));
   const mature = on.find((t) => t.phase === "mature");
   out.grew =
@@ -95,14 +102,14 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
   if (!rp) {
     out.rating = "No building was damaged, so the survey could not rate it.";
   } else {
-    out.rating = `The damage survey rates it EF${survey.rating}, with estimated peak winds of ${speedText(survey.ratingMph)}, from ${siteText(rp)} ${placeText(placeOf(rp.x, rp.z, c))} rated DOD ${rp.dod} (${rp.description.toLowerCase()}) with ${BASIS[rp.cls]}${corroboration(survey)}.`;
+    out.rating = `The damage survey rates it EF${survey.rating}, with estimated peak winds of ${speedText(survey.ratingMph)}, from ${siteText(rp)} ${where(rp.x, rp.z)} rated DOD ${rp.dod} (${rp.description.toLowerCase()}) with ${BASIS[rp.cls]}${corroboration(survey)}.`;
     out.path = `Its damage path was ${distText(survey.path.survey.length)} long and up to ${widthText(survey.path.survey.maxWidth)} wide.`;
     const destroyed = record.buildings.filter((b) => recordDestroyed(b) && Math.hypot(b.x - rp.x, b.z - rp.z) <= WORST_AREA_M).length;
-    const where = placeText(placeOf(rp.x, rp.z, c));
+    const worst = where(rp.x, rp.z);
     out.worst =
       destroyed > 0
-        ? `The worst damage was ${where}, where ${destroyed} building${destroyed === 1 ? " was" : "s were"} destroyed (${mixed ? "a house from DOD 7, others by their own damage scales" : "DOD 7 or more"}) within ${WORST_AREA_M} m.`
-        : `The worst damage was ${where}; no building there was destroyed outright.`;
+        ? `The worst damage was ${worst}, where ${destroyed} building${destroyed === 1 ? " was" : "s were"} destroyed (${mixed ? "a house from DOD 7, others by their own damage scales" : "DOD 7 or more"}) within ${WORST_AREA_M} m.`
+        : `The worst damage was ${worst}; no building there was destroyed outright.`;
     const damaged = survey.points.length;
     const destroyedAll = record.buildings.filter(recordDestroyed).length;
     out.town = `In all, ${damaged} of the ${record.buildings.length} buildings ${record.near ? "the storm came near" : "in town"} were damaged and ${destroyedAll} destroyed.`;
@@ -117,16 +124,16 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
           : t.ef < survey.rating
             ? ", lower than the survey's rating"
             : ", the same EF as the survey's rating";
-    out.truth = `The simulation's own wind record peaked at ${speedText(t.mph)} (EF${t.ef}) at 10 m ${placeText(placeOf(t.x, t.z, c))}${cmp}.`;
+    out.truth = `The simulation's own wind record peaked at ${speedText(t.mph)} (EF${t.ef}) at 10 m ${where(t.x, t.z)}${cmp}.`;
   }
   if (turn) {
     const deg = Math.round(Math.abs(turn.by));
     const dirNow = compassWord(COMPASS16[Math.round((((turn.before + turn.by) % 360) + 360) % 360 / 22.5) % 16]!);
-    out.turn = `As the storm occluded, ${timeText(turn.at.t)} into the run, the tornado turned ${turn.by < 0 ? "left" : "right"} about ${deg}° ${placeText(placeOf(turn.at.x, turn.at.z, c))}, drifting ${dirNow} at about ${speedText(mphOf(turn.speedAfter))} toward the storm's rear as it weakened.`;
+    out.turn = `As the storm occluded, ${timeText(turn.at.t)} into the run, the tornado turned ${turn.by < 0 ? "left" : "right"} about ${deg}° ${where(turn.at.x, turn.at.z)}, drifting ${dirNow} at about ${speedText(mphOf(turn.speedAfter))} toward the storm's rear as it weakened.`;
   }
   out.end = dissipated
-    ? `It roped out and dissipated ${placeText(placeOf(end.x, end.z, c))} ${timeText(end.t)} into the run, ${timeText(end.t - f.t)} after it formed.`
-    : `The run ended ${timeText(last!.t)} in, with the tornado still on the ground (${last!.phase}) ${placeText(placeOf(last!.x, last!.z, c))}.`;
+    ? `It roped out and dissipated ${where(end.x, end.z)} ${timeText(end.t)} into the run, ${timeText(end.t - f.t)} after it formed.`
+    : `The run ended ${timeText(last!.t)} in, with the tornado still on the ground (${last!.phase}) ${where(last!.x, last!.z)}.`;
   return out;
 }
 

@@ -5,6 +5,7 @@
  */
 import { REPORT } from "../../config/report";
 import type { Sim } from "../../sim/loop";
+import { namePlaces } from "../../sim/placeNames";
 import type { SimMirror } from "../../sim/simMirror";
 import { buildReport } from "../../sim/report/report";
 import type { Report } from "../../sim/report/report";
@@ -39,7 +40,9 @@ export function createReportControl(
   const build = (preliminary: boolean) => {
     const record = recorder.record();
     if (o.preset) record.meta.preset = o.preset();
-    return buildReport(record, buildSurvey(record), { preliminary, specs: o.specs ?? [] });
+    const survey = buildSurvey(record);
+    namePlaces(record, survey, sim.town);
+    return buildReport(record, survey, { preliminary, specs: o.specs ?? [] });
   };
   const offer = (on: boolean) => {
     if (offered === on) return;

@@ -35,7 +35,9 @@ import type { Sim } from "./loop";
 import type { World } from "./world";
 import { grown } from "../core/math/grow";
 import { TownHome } from "./towns/home";
+import type { PlaceRecord } from "./report/places";
 import { isGenerated } from "./towns/townId";
+import { wholeTown } from "./towns/whole";
 import { vehicleFate } from "./vehicles";
 import type { SimSnapshot, TornadoParams } from "./types";
 import { waterCapacity } from "../core/debris/wet";
@@ -219,6 +221,8 @@ export interface StormRecord {
   buildings: BuildingRecord[];
   /** Spec 16 v1.23: a generated town's: `buildings` are those in the tiles the storm came near, not all the town's. */
   near?: true;
+  /** Spec 16 v1.26: a generated town's name, and those of the roads round the places its report speaks of. */
+  place?: PlaceRecord;
   /** The mixed town's. */
   street?: StreetRecord;
   debris: {
@@ -957,7 +961,7 @@ export class StormRecorder {
         specs: { ...(this.opts.specs ?? {}) },
         ...(snap.storm ? { stormSteered: true } : {}),
       },
-      townCenter: { ...(this.opts.townCenter ?? { x: 0, z: 0 }) },
+      townCenter: { ...(this.opts.townCenter ?? (isGenerated(sim.town) ? wholeTown(sim.town).middle : { x: 0, z: 0 })) },
       track: this.track.map((t) => ({ ...t })),
       swath: { cell: REPORT.cell, tile: REPORT.tile, tiles },
       buildings,

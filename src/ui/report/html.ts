@@ -267,7 +267,7 @@ function headline(r: Report): string {
 
 function summaryPage(r: Report): string {
   return `<section class="rp-page rp-summary" id="rp-summary">${pageMark(r, "Summary")}
-  <header class="rp-head"><h1>${esc(r.title)}: ${esc(efText(r.event.rating))} tornado</h1><p class="rp-sub">${r.preliminary ? "Preliminary findings, made while the tornado was still on the ground. " : ""}A damage survey of a simulated storm, rated by the Enhanced Fujita method from the damage alone, with the simulation's true wind alongside.</p></header>
+  <header class="rp-head"><h1>${esc(r.title)}: ${esc(efText(r.event.rating))} tornado</h1><p class="rp-sub">${r.preliminary ? "Preliminary findings, made while the tornado was still on the ground. " : ""}A damage survey of a simulated storm${r.record.place ? ` at ${esc(r.record.place.town)}, a made-up place of about ${n0(r.record.place.people)} people` : ""}, rated by the Enhanced Fujita method from the damage alone, with the simulation's true wind alongside.</p></header>
   ${headline(r)}
   <div class="rp-summary-grid"><div>${summaryBlock(r)}</div><div>${mapSvg(r.map, { width: 420, height: 320 })}${mapLegend()}</div></div>
   <div class="rp-narr rp-narr-short">${r.summary.narrative.map((s) => `<p>${esc(s)}</p>`).join("")}</div>

@@ -18,6 +18,7 @@ import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
 import type { Shed } from "./sites";
 import { homeStream } from "./home";
+import { TownNames } from "./names";
 import { layTile } from "./tile";
 import type { TilePlan } from "./tile";
 import { townTiles } from "./townTiles";
@@ -79,6 +80,7 @@ export class WholeTown implements RoadMap {
   /** Its ground: lawns on built-up land, fields elsewhere. */
   readonly cover: GroundCover;
   private readonly laid = new Map<number, TownTile>();
+  private named: TownNames | null = null;
 
   constructor(readonly id: GeneratedId) {
     const [type, number] = id.split(":") as [TownType, string];
@@ -99,6 +101,16 @@ export class WholeTown implements RoadMap {
       bounds: { x0: this.x0, z0: this.z0, x1: this.x0 + size, z1: this.z0 + size },
       paving: this,
     };
+  }
+
+  /** What it and its roads are called: made when first asked for. */
+  get names(): TownNames {
+    return (this.named ??= new TownNames(this.plan, this.tiles));
+  }
+  /** Its middle, in the world's coordinates. */
+  get middle(): { x: number; z: number } {
+    const c = this.plan.centers.find((o) => o.main) ?? this.plan.centers[0]!;
+    return { x: c.x - this.dx, z: c.z - this.dz };
   }
 
   /** A tile's number, or −1 past the plan's edge. */

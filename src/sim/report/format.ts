@@ -36,9 +36,10 @@ export function placeDist(m: number): string {
   return `${(m / 1000).toFixed(1)} km (${(m / M_PER_MI).toFixed(1)} mi)`;
 }
 
-/** "1.2 km (0.7 mi) WSW of the town center", or "at the town center". */
-export function placeText(p: { distance: number; compass: string }): string {
-  return p.distance < 100 ? "at the town center" : `${placeDist(p.distance)} ${p.compass} of the town center`;
+/** "1.2 km (0.7 mi) WSW of the town center", or "at the town center"; with the roads there if they have names (v1.26): "near Oak Street and 3rd Avenue, 1.2 km …". */
+export function placeText(p: { distance: number; compass: string; roads?: string | null }): string {
+  const at = p.distance < 100 ? "at the town center" : `${placeDist(p.distance)} ${p.compass} of the town center`;
+  return p.roads ? `${p.roads}, ${at}` : at;
 }
 
 /** Sim time as "2 min 05 s" (or "45 s"). */

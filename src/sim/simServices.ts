@@ -7,6 +7,7 @@ import { SIM_DEFAULTS } from "../config/sim";
 import { REPORT } from "../config/report";
 import { recordDebrisAt, townWind } from "./debrisRecorder";
 import type { Sim } from "./loop";
+import { namePlaces } from "./placeNames";
 import { buildReport } from "./report/report";
 import type { SpecDoc } from "./report/specDocs";
 import { buildSurvey } from "./report/survey";
@@ -29,7 +30,9 @@ export function hostServices(sim: Sim, o: { specs?: readonly SpecDoc[]; recorder
       }
       const record = recorder.record();
       record.meta.preset = preset;
-      return buildReport(record, buildSurvey(record), { preliminary: !sim.stopped, specs: o.specs ?? [] });
+      const survey = buildSurvey(record);
+      namePlaces(record, survey, sim.town);
+      return buildReport(record, survey, { preliminary: !sim.stopped, specs: o.specs ?? [] });
     },
     tick(autoRepeat) {
       if (!sim.stopped && !autoRepeat) {

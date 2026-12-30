@@ -2,6 +2,7 @@
  * The highways of a generated town (Spec 24, How a town is made, step 2): each kind drawn as real ones are laid out, tried several times
  * against those already there, and all of them again where a rule doesn't hold. Straights and arcs, x east and z south, the main center at (0, 0).
  */
+import { ROAD_NAMES } from "../../config/names";
 import { HIGHWAYS as W, SECTION as S, TOWN_TYPES } from "../../config/towns";
 import type { TownType } from "../../config/towns";
 import { biarc, crossPaths, cutPath, nearestOnPath, pathAt, pathEnd, pathLength, pathStart, reversePath, throughPoints, turnOf } from "../../core/terrain/paths";
@@ -187,6 +188,17 @@ interface Landing {
   t: number;
   o: Way;
 }
+/** This number, or the next one up in its range that no real road of the kind has and no other highway here (Spec 24, Names). */
+function unused(kind: Highway["kind"], no: number, given: Set<string>): number {
+  const free = kind === "freeway";
+  const real: readonly number[] = free ? ROAD_NAMES.interstates : ROAD_NAMES.usHighways;
+  const [a, b] = free && no >= 240 ? [240, 299] : free ? [141, 199] : [100 * Math.floor(no / 100) + 1, 100 * Math.floor(no / 100) + 99];
+  let own = no;
+  while (real.includes(own) || given.has(`${free}${own}`)) own = own === b ? a : own + 1;
+  given.add(`${free}${own}`);
+  return own;
+}
+
 /** The highways laid so far, and where other freeways meet each. */
 class Laid {
   readonly all: Way[] = [];
@@ -639,6 +651,7 @@ function attempt(type: TownType, number: number, reach: number, k0: number): Net
   else townRoads(n, type, ew, angled, second);
   if (type === "large" || type === "major") stateRoads(n, type, survey, centers);
   squareUp(n.all);
-  return { survey, centers, highways: n.all.map(({ kind, no, path, loop }) => ({ kind, no, path, loop })) };
+  const given = new Set<string>();
+  return { survey, centers, highways: n.all.map(({ kind, no, path, loop }) => ({ kind, no: unused(kind, no, given), path, loop })) };
 }
 export const TYPE_NO: Record<TownType, number> = { rural: 0, small: 1, medium: 2, large: 3, major: 4 };

@@ -13,7 +13,7 @@ import { classLabel, destroyedFrom, equivalentHouseDod } from "../../core/blocks
 import type { BuildingRecord, DebrisRecordEntry, ImpactTally, LightRecordEntry, StormRecord } from "../stormRecord";
 import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
-import { narrative, placeOf, recordDestroyed, summaryNarrative, trackTurn } from "./narrative";
+import { narrative, placeOf, placeIn, recordDestroyed, summaryNarrative, trackTurn } from "./narrative";
 import { DAMAGE_INDICATORS } from "../../config/damageIndicators";
 import { VEHICLES } from "../../config/vehicles";
 import type { VehicleKind } from "../../config/vehicles";
@@ -47,8 +47,9 @@ export interface EventSummary {
   truePeakEf: EFRating | null;
   pathLengthM: number;
   maxWidthM: number;
-  start: PathEnd | null;
-  end: PathEnd | null;
+  /** `roads` (v1.26): what roads it lies by, where they have names. */
+  start: (PathEnd & { roads?: string }) | null;
+  end: (PathEnd & { roads?: string }) | null;
   /** Mean forward speed (m/s) and compass heading of travel while on the ground. */
   forwardSpeed: number;
   heading: number;
@@ -297,8 +298,8 @@ function eventSummary(record: StormRecord, survey: Survey, rows: SurveyRow[]): E
     truePeakEf: survey.truePeak?.ef ?? null,
     pathLengthM: survey.path.survey.length,
     maxWidthM: survey.path.survey.maxWidth,
-    start: survey.start,
-    end: survey.end,
+    start: survey.start && { ...survey.start, ...placeIn(record, survey.start.x, survey.start.z) },
+    end: survey.end && { ...survey.end, ...placeIn(record, survey.end.x, survey.end.z) },
     forwardSpeed,
     heading,
     headingCompass: COMPASS16[Math.round(heading / 22.5) % 16]!,
