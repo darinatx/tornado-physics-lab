@@ -14,7 +14,7 @@ import type { DriveLine, Pad, PadKind } from "../../core/terrain/roads";
 import { pickClass } from "../city";
 import type { Draws } from "./draws";
 
-export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park" | "farm";
+export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park" | "farm" | "downtown" | "office";
 
 /** A strip of a lot; stalls with who parks there: how many of them are taken at the building's end of the lot and at the far one, and whether by
  *  trailers. */
@@ -272,7 +272,8 @@ export class Draft {
 
   /** A building of a kind with its middle at (x, z), its front toward the road or turned from that. */
   stand(kind: BuildingKind, id: number, x: number, z: number, turn: number, size: { width?: number; depth?: number; stories?: number; docks?: number; plain?: true }): BlockSpec {
-    const list = buildingSpecs(kind, id, this.r, x, z, turn, pickClass(this.r));
+    // (A penthouse stands over the middle of its roof: that needs the size first.)
+    const list = buildingSpecs(kind, id, this.r, x, z, turn, pickClass(this.r), kind === "midRise" ? size : undefined);
     Object.assign(list[0]!, size);
     // (Old brick is weak but for the few made fast since: by its own number.)
     if (kind === "oldBrick") list[0]!.cls = list[0]!.seed / 2 ** 32 < LOTS.main.weak ? "weak" : "standard";
@@ -372,9 +373,9 @@ export class Draft {
     // (From a little way into the lot, so that no seam shows.)
     this.ways.push({ x, z: from + LOTS.islandPast, dx: 0, dz: -1, half, lot: on.kind as "asphalt" | "concrete" | "gravel" });
   }
-  /** One on the side street at its left (−1) or right (1) edge, from a lot of asphalt whose lane comes there `z` m back from the front line. */
-  sideWay(side: 1 | -1, z: number): void {
-    this.ways.push({ x: side * (this.w / 2 - LOTS.lawn - LOTS.islandPast), z, dx: side, dz: 0, half: LOTS.wayHalf, lot: "asphalt" });
+  /** One on the side street at its left (−1) or right (1) edge, from a lot of asphalt whose lane comes there `z` m back from the front line and ends `from` m before it. */
+  sideWay(side: 1 | -1, z: number, from: number = LOTS.lawn): void {
+    this.ways.push({ x: side * (this.w / 2 - from - LOTS.islandPast), z, dx: side, dz: 0, half: LOTS.wayHalf, lot: "asphalt" });
   }
 
   /** Turned to its road, its left and right changed over if `mirror`. */

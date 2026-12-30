@@ -16,7 +16,7 @@ import { onto } from "./streetGraph";
 import type { Laid } from "./streetGraph";
 
 /** Before 1950: blocks in lines, now and then a street left out or a row of blocks half a block out of line. */
-function grid(f: Frame, r: Draws, out: Laid[]): void {
+function grid(f: Frame, r: Draws, out: Laid[], whole?: Look["whole"]): void {
   const nx = Math.max(1, Math.round(f.W / T.blockShort));
   const ny = Math.max(1, Math.round(f.H / T.blockLong));
   const [bx, bz] = [f.W / nx, f.H / ny];
@@ -24,15 +24,15 @@ function grid(f: Frame, r: Draws, out: Laid[]): void {
   const off = new Array<boolean>(ny).fill(false);
   if (ny >= 5 && nx >= 4 && r.is(T.shifted)) {
     const from = r.int(1, ny - 3);
-    for (let j = from; j <= Math.min(ny - 2, from + r.int(0, 1)); j++) off[j] = true;
+    for (let j = from; j <= Math.min(ny - 2, from + r.int(0, 1)); j++) off[j] = !whole;
   }
   const cross = off.map((o) => Array.from({ length: nx + 1 }, (_, i) => (o ? i >= 1 && i < nx - 1 : i > 0 && i < nx)));
   const row = Array.from({ length: ny + 1 }, (_, j) => new Array<boolean>(nx).fill(j > 0 && j < ny));
   const four = (i: number, j: number) => i > 0 && i < nx && j > 0 && j < ny && !off[j - 1] && !off[j] && cross[j - 1]![i]! && cross[j]![i]! && row[j]![i - 1]! && row[j]![i]!;
   for (let j = 1; j < ny; j++)
     for (let i = 1; i < nx; i++) {
-      if (r.is(T.skipped) && four(i, j) && four(i, j + 1)) cross[j]![i] = false;
-      if (r.is(T.skipped) && four(i, j) && four(i + 1, j)) row[j]![i] = false;
+      if (r.is(T.skipped) && four(i, j) && four(i, j + 1) && !whole?.(f.at(i * bx, (j + 0.5) * bz))) cross[j]![i] = false;
+      if (r.is(T.skipped) && four(i, j) && four(i + 1, j) && !whole?.(f.at((i + 0.5) * bx, j * bz))) row[j]![i] = false;
     }
   for (let j = 1; j < ny; j++)
     for (let i = 0; i < nx; i++) {
@@ -255,7 +255,7 @@ function starts(tips: readonly number[], others: readonly number[], lo: number, 
 /** The streets of a piece of land from this age, in this layout. */
 export function layPattern(age: Age, land: Land, r: Draws, look: Look): Laid[] {
   const out: Laid[] = [];
-  if (age === 0) grid(frame(land, look.turned), r, out);
+  if (age === 0) grid(frame(land, look.turned), r, out, look.whole);
   else if (age === 2) winding(frame(land, look.turned), r, out);
   else layLayout(age, land, r, look, out);
   return out.filter((l) => l.path.length && pathLength(l.path) > 3 && pathEnd(l.path));

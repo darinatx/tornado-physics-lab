@@ -501,11 +501,11 @@ class MainRoads {
       for (let d = 0; !e && d < 6; d++) e = edge[k - d] ?? edge[k + d] ?? null;
       return e;
     });
-    // (Along an edge for only part of its length it isn't that edge's road: it has its own land there, as off the grid.)
+    // (Along an edge for only part of its length it isn't that edge's road: it has its own land there, as off the grid. Where two share a road, both are on it.)
     return (s) => {
       const k = Math.round(s / 25);
       const e = nearest[k];
-      return (all[k] ?? false) && (!e || this.along[e[0]]![e[1]] === no);
+      return (all[k] ?? false) && (!e || had[e[0]]![e[1]]! >= 28);
     };
   }
 

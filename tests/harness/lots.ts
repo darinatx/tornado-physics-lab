@@ -1,4 +1,5 @@
 /** Checks of a site and its lot (Spec 24, TOWN-44, TOWN-45, TOWN-53), at any angle: what is wrong with it, in words. */
+import { BLOCK_TYPES } from "../../src/config/blockTypes";
 import { LOTS } from "../../src/config/towns";
 import { PARKING, STREETS } from "../../src/config/terrain";
 import { VEHICLES } from "../../src/config/vehicles";
@@ -54,7 +55,8 @@ export function siteFaults(s: Site): string[] {
   const all = s.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete").map(boxOfPad);
   // (Cars drive on what isn't a walk.)
   const [plain, isles] = [s.pads.filter((p) => (p.kind === "asphalt" || p.kind === "concrete") && !p.walk).map(boxOfPad), s.pads.filter((p) => p.kind === "island").map(boxOfPad)];
-  const walls = s.blocks.map(boxOfBlock);
+  // (A penthouse stands on a roof.)
+  const walls = s.blocks.filter((b) => !BLOCK_TYPES[b.type].onRoof).map(boxOfBlock);
   const places = placesIn(s);
   const paved = (x: number, z: number) => plain.some((p) => inBox(p, x, z, 0.01));
   for (const [k, p] of all.entries()) if (all.some((q, m) => m > k && overlap(p, q, 0.02))) out.push("two strips of pavement on each other");

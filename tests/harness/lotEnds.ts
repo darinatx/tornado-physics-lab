@@ -21,16 +21,20 @@ function doorFaults(s: Site): string[] {
   const out: string[] = [];
   const pools = s.pads.filter((p) => p.kind === "pool").map(boxOfPad);
   const walks = s.pads.filter((p) => p.walk).map(boxOfPad).filter((w) => !pools.some((q) => overlap(w, q)));
+  const along = [...s.blocks.map(boxOfBlock), ...s.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete").map(boxOfPad)];
   for (const b of s.blocks) {
     const doors = doorsOf(b, 0.4);
     for (const d of doors) if (!walks.some((w) => inBox(w, d.x, d.z, 0.05))) out.push(`a door without a walk (${b.type})`);
     for (const w of walks) {
       const ends = [1, -1].filter((e) => inBox(boxOfBlock(b), w.x + e * (w.a + 0.2) * w.dx, w.z + e * (w.a + 0.2) * w.dz) && w.b < 1);
-      for (const e of ends) if (!doors.some((d) => Math.hypot(d.x - (w.x + e * (w.a - 0.4) * w.dx), d.z - (w.z + e * (w.a - 0.4) * w.dz)) < 0.4)) out.push(`a path to a bare wall (${b.type})`);
+      // (One with a wall, pavement or another walk right along its side there is no path to a door: the ground between a building and its lot.)
+      const strip = (e: number) => [1, -1].some((o) => along.some((q) => overlap({ ...w, x: w.x + e * (w.a - 0.5) * w.dx + o * (w.b + 0.1) * w.dz, z: w.z + e * (w.a - 0.5) * w.dz - o * (w.b + 0.1) * w.dx, a: 0.3, b: 0.1 }, q)));
+      for (const e of ends) if (!strip(e) && !doors.some((d) => Math.hypot(d.x - (w.x + e * (w.a - 0.4) * w.dx), d.z - (w.z + e * (w.a - 0.4) * w.dz)) < 0.4)) out.push(`a path to a bare wall (${b.type})`);
     }
     const list = b.entries ?? [];
     if (list.some((e, k) => list.some((o, m) => m < k && o.face === e.face && Math.abs(o.u - e.u) < LOTS.doorsApart))) out.push(`two doors close together (${b.type})`);
-    if (b.type === "oldBrick") continue;
+    // (Shops' and offices' fronts are glass, and their doors stand in it.)
+    if (["oldBrick", "lowRise", "midRise"].includes(b.type)) continue;
     const built = createBlockBuilding(b);
     built.bays.forEach((w, i) => {
       const o = bayOpening(built, i);

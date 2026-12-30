@@ -844,6 +844,8 @@ function twoLoops(j: Job, f: Frame): void {
 export interface Look {
   layout: number;
   turned: boolean;
+  /** An old grid's tile with some of downtown on it: there no street is left out, and no row of blocks stands out of line. */
+  whole?: ((p: Point) => boolean) | undefined;
 }
 
 /** Which layouts have room on this land. (Those of the 1970s to 90s have one, along or across.) */

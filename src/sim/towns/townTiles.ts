@@ -1,6 +1,7 @@
 /** The tiles of a whole town from its plan (Spec 24, Slice B: tiles on a plan). */
 import { TILE, TOWN_LOTS as L, USE } from "../../config/towns";
 import type { Age, Use } from "../../config/towns";
+import { CityTown } from "./cityTown";
 import { countryPlaces } from "./country";
 import { Farms } from "./farms";
 import { OpenLand } from "./fields";
@@ -68,6 +69,14 @@ export function townTiles(p: TownPlan): TilePlan {
     land,
     countryOf: (i, j, ground) => countryPlaces(land, tiles, i, j, ground),
   };
+  if (p.type === "medium") {
+    // Downtown's streets: those on its land, and those along its edge.
+    const old = new Set(p.cells.filter((k) => p.use[k] === USE.downtown));
+    const near = (x: number, z: number) => [-1, 1].some((a) => [-1, 1].some((b) => old.has(cellAt(x + a, z + b))));
+    tiles.downtown = { in: (i, j) => inside(i, j) && cells(i, j).some((k) => old.has(k)), at: (q) => near(q.x, q.z) };
+    const city = new CityTown(p, tiles);
+    tiles.sitesOf = (i, j) => city.of(i, j);
+  }
   const town = small || p.type === "rural" ? new SmallTown(p, tiles) : null;
   // (The country round the larger towns comes with them.)
   const farms = small || p.type === "rural" ? new Farms(p, tiles) : null;

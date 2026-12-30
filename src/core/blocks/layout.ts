@@ -72,11 +72,13 @@ export function withBeside(blocks: readonly BlockSpec[]): BlockSpec[] {
   });
 }
 
-export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard", plan?: { stories?: number; maxDepth?: number; maxWidth?: number }): BlockSpec[] {
+export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard", plan?: { stories?: number; maxDepth?: number; maxWidth?: number; width?: number; depth?: number }): BlockSpec[] {
   const list = BUILDING_KINDS[kind].map((t, k) => randomBlockSpec(t, id + k, rng, x, z, yaw, cls));
   if (plan?.stories) list[0]!.stories = plan.stories;
   if (plan?.maxDepth) list[0]!.depth = Math.min(list[0]!.depth, plan.maxDepth);
   if (plan?.maxWidth) list[0]!.width = Math.min(list[0]!.width, plan.maxWidth);
+  if (plan?.width) list[0]!.width = plan.width;
+  if (plan?.depth) list[0]!.depth = plan.depth;
   const [a, b, g] = list as [BlockSpec, BlockSpec?, BlockSpec?];
   const put = (s: BlockSpec, lx: number, lz: number, turn = 0) => {
     const p = blockToWorld({ x, z, yaw }, lx, 0, lz);

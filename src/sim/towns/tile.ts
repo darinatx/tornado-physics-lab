@@ -7,7 +7,7 @@ import { ROAD_CLASSES, ROADS } from "../../config/roads";
 import type { RoadClassId } from "../../config/roads";
 import { STREETS } from "../../config/terrain";
 import { TREES } from "../../config/trees";
-import { TILE, TOWN_LOTS, TOWN_ROADS, TOWN_STREETS as T } from "../../config/towns";
+import { DOWNTOWN, TILE, TOWN_LOTS, TOWN_ROADS, TOWN_STREETS as T } from "../../config/towns";
 import type { Age } from "../../config/towns";
 import { blockToWorld, withBeside } from "../../core/blocks/layout";
 import { columns, frontDoorX } from "../../core/damage/layout";
@@ -40,7 +40,7 @@ import { layPlots } from "./plots";
 import type { Plot } from "./plots";
 import type { Side } from "./rows";
 import { outOf, StreetGraph, waysOut } from "./streetGraph";
-import type { Laid } from "./streetGraph";
+import type { Edge, Laid } from "./streetGraph";
 
 /** What a tile and its neighbors need to know of a town: from the plan alone. Tile (i, j) starts at (x0 + i·TILE, z0 + j·TILE). */
 export interface TilePlan {
@@ -55,6 +55,8 @@ export interface TilePlan {
   roadAt(alongZ: boolean, i: number, j: number): RoadClassId | null;
   /** Whether the long streets of old grids here run north and south. */
   turned: boolean;
+  /** Tiles with some of downtown on them, and whether a street here is one of downtown's (Spec 24, Slice F): whole blocks, wider streets, tighter corners. */
+  downtown?: { in(i: number, j: number): boolean; at(p: Point): boolean };
   /** What highways and other uses leave of a tile for its streets; null: all of it. */
   landOf?(i: number, j: number): TileLand | null;
   /** Whether a street may come out on a main road here. */
@@ -128,7 +130,7 @@ export function tileStreets(p: TilePlan, i: number, j: number): StreetGraph {
   const sides = [side(true, i, j, "after"), side(true, i + 1, j, "before"), side(false, i, j, "after"), side(false, i, j + 1, "before")] as const;
   const r = draws(p.number, FOR.tile, i, j);
   // (An old grid runs through the whole tile and stops where other land begins; newer neighborhoods are laid out each on its own land.)
-  let laid = age === null ? [] : age ? layPlots(age, hoodsOf(p, i, j), x, z, sides, r) : layPattern(age, { x, z, w: TILE, h: TILE, sides }, r, { layout: 0, turned: p.turned });
+  let laid = age === null ? [] : age ? layPlots(age, hoodsOf(p, i, j), x, z, sides, r) : layPattern(age, { x, z, w: TILE, h: TILE, sides }, r, { layout: 0, turned: p.turned, whole: p.downtown?.in(i, j) ? p.downtown.at : undefined });
   const land = age === null ? null : (p.landOf?.(i, j) ?? null);
   if (land) laid = fitTo(laid, land);
   const on = (n: Point) => (sides[0].road && Math.abs(n.x - x) < 0.05) || (sides[1].road && Math.abs(n.x - x - TILE) < 0.05) || (sides[2].road && Math.abs(n.z - z) < 0.05) || (sides[3].road && Math.abs(n.z - z - TILE) < 0.05);
@@ -289,6 +291,10 @@ function withDrive(p: TilePlan, h: Home, age: Age): TileHome {
 export function roomOf(p: TilePlan, i: number, j: number) {
   const graph = tileStreets(p, i, j);
   const streets = graph.streets().map((s) => ({ ...s, path: plain(s.path) }));
+  // Downtown's streets are as wide as a small town's main street, piece by piece from crossing to crossing.
+  const wide = p.downtown?.in(i, j) ? p.downtown.at : null;
+  const clsOf = (e: Edge): RoadClassId => (wide?.(pathAt(e.path, e.len / 2)) ? "main" : "local");
+  const pieces: { path: Path; cls: RoadClassId }[] = wide ? graph.edges.map((e) => ({ path: plain(e.path), cls: clsOf(e) })) : streets.map((s) => ({ path: s.path, cls: "local" }));
   const { x, z } = cornerOfTile(p, i, j);
   const circles = graph.nodes.filter((n) => n.circle).map((n) => ({ x: n.x, z: n.z, h: pathStart(outOf(n.edges[0]!, n)).h + Math.PI, edge: n.edges[0]!, node: n }));
   // The main roads round it.
@@ -300,21 +306,22 @@ export function roomOf(p: TilePlan, i: number, j: number) {
   const ways = p.paving?.(i, j) ?? [];
   const crossings = p.whole ? mainCrossings(p, i, j) : [];
   const stretches: Stretch[] = [
-    ...streets.flatMap((s) => curvesOf(s.path).map((curve): Stretch => ({ curve, cls: "local" }))),
+    ...pieces.flatMap((s) => curvesOf(s.path).map((curve): Stretch => ({ curve, cls: s.cls }))),
     ...circles.map((c): Stretch => ({ curve: { kind: "line", a: { x: c.x, z: c.z }, b: { x: c.x, z: c.z } }, cls: "local", half: ROADS.circle })),
   ];
   const corners = graph.nodes.flatMap((n) => {
     if (n.circle) return circleCorners(n, outOf(n.edges[0]!, n));
-    const legs: Leg[] = waysOut(n).map((path) => ({ path, cls: "local" }));
+    const legs: Leg[] = waysOut(n).map((path, k) => ({ path, cls: clsOf(n.edges[k]!) }));
+    const tight = legs.some((l) => l.cls === "main");
     if (n.road)
       for (const e of edges) {
         const at = nearestOnPath(e.path, n.x, n.z);
         if (at.d < 0.05) for (const h of [at.h, at.h + Math.PI]) legs.push({ path: [{ x: at.x, z: at.z, h, k: 0, l: 60 }], cls: e.cls });
       }
-    return cornersAt(n, legs, STREETS.cornerRadius);
+    return cornersAt(n, legs, tight ? DOWNTOWN.corner : STREETS.cornerRadius);
   });
   // Homes keep off the main roads' strips, not only their curbs: those round the tile, and where the next ones begin.
-  const keep: Paved[] = [...streets.map((s) => ({ path: s.path, half: STREETS.half })), ...[...edges, ...crossings.flatMap((c) => c.legs)].map((e) => ({ path: e.path, half: TOWN_ROADS.strip[e.cls] / 2 - TOWN_LOTS.behindStrip }))];
+  const keep: Paved[] = [...pieces.map((s) => ({ path: s.path, half: ROAD_CLASSES[s.cls].half })), ...[...edges, ...crossings.flatMap((c) => c.legs)].map((e) => ({ path: e.path, half: TOWN_ROADS.strip[e.cls] / 2 - TOWN_LOTS.behindStrip }))];
   // (The rounded corners where main roads cross: a disc from where the two curbs would meet out to the arc.)
   const rounded = crossings.flatMap((c) => c.corners).map((c) => {
     const out = c.r / Math.max(0.3, Math.cos(c.sweep));
@@ -430,7 +437,7 @@ function mainCrossings(p: TilePlan, i: number, j: number): { legs: Leg[]; stretc
       const cls = p.roadAt(alongZ, x, z);
       return cls ? [{ cls, path: [{ ...c, h, k: 0, l: 40 }] }] : [];
     });
-    return { legs, stretches: legs.flatMap((l) => curvesOf(l.path).map((curve): Stretch => ({ curve, cls: l.cls }))), corners: legs.length > 1 ? cornersAt(c, legs, legs.some((l) => l.cls === "main") ? STREETS.cornerRadius : TOWN_ROADS.corner) : [] };
+    return { legs, stretches: legs.flatMap((l) => curvesOf(l.path).map((curve): Stretch => ({ curve, cls: l.cls }))), corners: legs.length > 1 ? cornersAt(c, legs, legs.some((l) => l.cls === "main") || p.downtown?.at(c) ? STREETS.cornerRadius : TOWN_ROADS.corner) : [] };
   });
 }
 
@@ -471,7 +478,9 @@ function polesIn(p: TilePlan, i: number, j: number, streets: Tile["streets"], wa
   const r = draws(p.number, FOR.poles, i, j);
   const trunks = new Places<TreeSpec>(12);
   for (const t of trees) trunks.add(t);
-  const free = poleFree(net, walls, trunks);
+  // (Downtown's lines lie underground.)
+  const off = poleFree(net, walls, trunks);
+  const free = (q: Point) => off(q) && !p.downtown?.at(q);
   const out: PoleSpec[] = [];
   let line = 0;
   for (const s of (p.ageAt(i, j) ?? 0) < TOWN_ROADS.buried ? streets : []) {

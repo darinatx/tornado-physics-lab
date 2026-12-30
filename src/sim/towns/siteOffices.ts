@@ -1,0 +1,105 @@
+/** Offices, and rows of shops behind a field of their own, along a city's main roads (Spec 24, Slice F). X along the road, Z back from it. */
+import { CITY_SHOPS, LOTS } from "../../config/towns";
+import type { Draws } from "./draws";
+import { AISLE, DEEP, Draft, FACE, MODULE, STALL } from "./siteDraft";
+import type { Place, Site } from "./siteDraft";
+
+const [L, C] = [LOTS, CITY_SHOPS];
+const PATH = 2 * L.pathHalf;
+
+/** An office behind its lawn, its cars behind it in rows across the building's whole width; the drive to them past one side, a walk beside it. */
+export function officeSite(r: Draws, p: Place): Site {
+  const O = C.office;
+  const [floor, stories, deep, lawn] = [r.in(...O.floor), r.int(...O.stories), r.in(...O.depth), r.in(...O.lawn)];
+  let width = Math.min(O.most, Math.max(O.least, floor / stories / deep));
+  const wanted = width * deep * stories * L.rate.office;
+  const drive = 2 * L.wayHalf;
+  const lot = lawn + deep + r.in(3.5, 8);
+  /** So many double rows, each this long from the drive on. The last row goes on across the drive's end. */
+  const rows = (n: number, long: number, x: number) => (s: Draft) => {
+    for (let k = 0; k <= n; k++) {
+      const z = lot + k * MODULE;
+      if (k === 0) s.rows(true, x, x + long, z + DEEP / 2, -1, L.taken.yards, { lawn: false });
+      else if (k === n) s.rows(true, x - drive, x + long, z - DEEP / 2, 1, L.taken.yards);
+      else s.rows(true, x, x + long, z, 0, L.taken.yards);
+    }
+  };
+  const count = (n: number, long: number) => new Draft(r, 1, 1, 12).count(rows(n, long, 0));
+  // As long as the building with its walk at least, no longer than a lane with one way out may be: whichever comes nearest to what it needs.
+  const least = Math.max(PATH + 1 + width, 5 * STALL + 2 * L.island);
+  let [n, long, off] = [1, least, Infinity];
+  for (let k = 1; k <= 4; k++)
+    for (let v = least; v <= Math.max(least, L.deadEnd); v += STALL / 2) {
+      const miss = Math.abs(count(k, v) - wanted);
+      if (miss < off - 0.5) [n, long, off] = [k, v, miss];
+    }
+  // (Its rows go by whole stalls and its lanes by whole rows: the building is as wide as they are for.)
+  width = Math.min(long - PATH - 1, Math.max(O.least, count(n, long) / L.rate.office / stories / deep));
+  const needs = Math.round(width * deep * stories * L.rate.office);
+  const w = 2 * L.side + drive + long;
+  const end = lot + n * MODULE;
+  const s = new Draft(r, w, end + L.side, 12);
+  const x0 = -w / 2 + L.side + drive;
+  rows(n, long, x0)(s);
+  s.fill("asphalt", x0 - drive, L.lawn, x0, lot);
+  s.fill("asphalt", x0 - drive, lot, x0 + long, end);
+  for (let k = 0; k < n; k++) s.cap(true, x0 + long, lot + k * MODULE + DEEP, lot + k * MODULE + DEEP + AISLE);
+  const at = x0 + PATH + 1 + width / 2 + r() * (long - PATH - 1 - width);
+  s.stand("lowRise", p.id, at, lawn + deep / 2, FACE.road, { width, depth: deep, stories });
+  // Walks: beside the drive from the cars to the front, and from their heads to a door behind.
+  s.walk(x0, lawn - 1 - PATH, x0 + PATH, lot - PATH);
+  s.heads(x0, lot - PATH, x0 + long, lot);
+  const front = s.door(at, lawn, true);
+  s.walk(x0 + PATH, lawn - 1 - PATH, front.x + L.pathHalf, lawn - 1);
+  s.walk(front.x - L.pathHalf, lawn - 1, front.x + L.pathHalf, lawn);
+  const rear = s.door(at, lawn + deep);
+  s.walk(rear.x - L.pathHalf, lawn + deep, rear.x + L.pathHalf, lot - PATH);
+  s.way(x0 - L.wayHalf);
+  s.green();
+  return s.at("office", p, r.is(0.5), 0, needs);
+}
+
+/** A row of shops behind a field of rows that lead to its doors, between a lane along the doors and one by the road; a lane for deliveries goes right round it. */
+export function plazaSite(r: Draws, p: Place, modules: number): Site {
+  const P = C.plaza;
+  const field = modules * MODULE;
+  const w = field + 2 * L.side + 2 * P.lane;
+  const x0 = -field / 2;
+  const x1 = x0 + field;
+  const depth = r.in(...P.depth);
+  const floor = field * depth;
+  const needs = Math.round(floor * L.rate.shop);
+  const top = L.lawn + AISLE;
+  const rows = (b: number) => (s: Draft) => {
+    for (let k = 0; k <= modules; k++) {
+      const outer = k === 0 ? -1 : k === modules ? 1 : 0;
+      const reach = [outer ? L.lawn - L.islandPast : top - L.islandPast, b + L.islandPast] as const;
+      s.rows(false, top, b, x0 + k * MODULE - (outer * DEEP) / 2, outer, L.taken.shops, { reach });
+    }
+  };
+  let b = top + 4 * STALL + 2 * L.island;
+  while (new Draft(r, 1, 1, 12).count(rows(b)) < needs) b += STALL / 2;
+  const doors = b + AISLE;
+  const front = doors + L.shopWalk;
+  const back = front + depth;
+  const s = new Draft(r, w, back + P.lane + L.side, 12);
+  rows(b)(s);
+  s.fill("asphalt", x0, L.lawn, x1, doors);
+  for (const x of [x0 - P.lane, x1]) {
+    s.fill("asphalt", x, b, x + P.lane, back + P.lane);
+    s.cap(false, b + L.cap - L.islandPast, x, x + P.lane);
+  }
+  s.fill("asphalt", x0, back, x1, back + P.lane);
+  // One shop or two of different depths, wall to wall.
+  const cut = r.is(0.6) ? field * r.in(0.35, 0.65) : field;
+  const less = r.in(0.8, 3);
+  s.stand("stripMall", p.id, x0 + cut / 2, back - depth / 2, FACE.road, { width: cut - 0.05, depth });
+  if (cut < field) s.stand("stripMall", p.id + 1, (x0 + cut + x1) / 2, front + (depth - less) / 2, FACE.road, { width: field - cut - 0.05, depth: depth - less });
+  s.walk(x0, doors, x1, front);
+  if (cut < field) s.walk(x0 + cut, back - less, x1, back);
+  const aisles = Array.from({ length: modules }, (_, k) => x0 + DEEP + AISLE / 2 + k * MODULE);
+  s.way(aisles[0]!);
+  if (aisles[modules - 1]! - aisles[0]! >= L.waysApart) s.way(aisles[modules - 1]!);
+  s.green();
+  return s.at("shops", p, r.is(0.5), 0, needs);
+}

@@ -315,6 +315,45 @@ export const LOTS = {
   yard: { wide: [24, 30], width: [18, 34], depth: [14, 22] },
 } as const;
 
+/** A medium city's downtown (Spec 24, Slice F: downtown blocks and shops along main roads). Lengths in m; estimates (look) unless a source is named. */
+export const DOWNTOWN = {
+  /** Sidewalk round a block. */
+  walk: 4,
+  /** Corners of its streets (NACTO's Urban Street Design Guide: 10 to 15 ft in cities). */
+  corner: 4.6,
+  /** Between the backs of a block's two rows of buildings, how deep those are, and how much shallower some are. */
+  court: [25, 31],
+  row: [19, 30],
+  vary: 5,
+  /** Shops across a block's short sides, beside the drive: the narrowest and the widest, how deep; where none fits, this much stays free of cars. */
+  ends: { width: [9, 24], depth: [16, 22], open: 14 },
+  /** From the city's middle to downtown's edge, corner to corner. */
+  edge: 560,
+  /** Of 5 or 6 stories: how many of the buildings by the city's middle; none at the edge. */
+  tall: { share: 0.16, width: [25, 34], least: 20, stories: [5, 6] },
+  /** Offices: how many by the middle and at the edge; shares with 2 stories and with up to 3 there, the rest have 4. */
+  low: { share: [0.45, 0.22], width: [14, 32], depth: [18, 30], stories: [[0.2, 0.6], [0.65, 0.93]] },
+  /** Old brick shops: shares with one story and with up to two by the middle and at the edge, the rest have 3. */
+  old: { width: [9, 18], depth: [18, 28], stories: [[0.2, 0.7], [0.65, 0.95]] },
+  /** Gaps between two buildings of a row, at most one a block. A small lot: how far from the city's middle at least, how many of the blocks out there have one, and the walk
+   *  on both sides of it. A green: how many of the other blocks have one, how wide it is, and its trees one behind the other so far apart. */
+  gap: { from: 200, share: 0.35, walk: 1.2 },
+  green: { share: 0.45, width: [12, 17], trees: 8.5 },
+  /** Shares of stalls taken (Spec 23, as downtown in the mixed town). */
+  taken: [0.6, 0.6],
+} as const;
+
+/** Land for shops along a medium city's main roads (Spec 24, Slice F). Lengths in m; estimates (look) unless a source is named. */
+export const CITY_SHOPS = {
+  /** From a main road's strip: how deep the land of large stores is, and that of rows of shops, small shops and offices. */
+  deep: 151,
+  shallow: 82,
+  /** Offices: floor (m²), stories, how deep, the lawn before them. */
+  office: { floor: [1000, 2600], stories: [2, 3], depth: [18, 25], lawn: [7, 13], least: 24, most: 42 },
+  /** A row of shops behind its own field of rows that lead to the doors: double rows, how deep the shops are, and the lane behind them. */
+  plaza: { modules: [3, 5], depth: [15, 21], lane: 6.1 },
+} as const;
+
 /** How a small town's sites are placed (Spec 24, Slice D: the small town). Lengths in m; estimates unless a source is named. */
 export const SMALL_TOWN = {
   /** From a street's curb to the edge of its strip, where a site's land begins. */

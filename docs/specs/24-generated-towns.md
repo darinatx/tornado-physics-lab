@@ -1,11 +1,12 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.52) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.53) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
 and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60;
 and slice D2's part, that is *Where town meets country*, TOWN-59 as it now reads and TOWN-61 to 65;
-and slice F's first part, the map: *The town's number, and the storm's path* whole, *Slice F: the map*, TOWN-12 for medium cities, TOWN-27, TOWN-36, and of TOWN-37 the downtown's place, its counts and heights and what the map shows of it.
+and slice F's first part, the map: *The town's number, and the storm's path* whole, *Slice F: the map*, TOWN-12 for medium cities, TOWN-27, TOWN-36, and of TOWN-37 the downtown's place, its counts and heights and what the map shows of it;
+and slice F's second part: *Slice F: downtown blocks and shops along main roads*, TOWN-37 whole, and TOWN-02, 34, 43 to 45, 53 to 55 and 57 for the sites it adds.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -455,6 +456,21 @@ counts and names its old streets from its own center, so two suburbs can both ha
 - **The camera** goes along: after the path was moved or another town was chosen it takes the start view again; and where the tornado starts farther than 4 km from the world's middle or nearer than 1.5, that view stands 2.8 km down the path, looking back at where the tornado comes from (Spec 06, REND-17).
 - **Beside the picture.** From 900 px of width on the map takes the left 42% of the window (360 to 720 px) and the view with its instruments the rest, so one sees both. On anything narrower it covers the page until it is closed.
 - **Downtown of a medium city:** the four 400 m pieces round its middle, with 4 to 7 high-rises, at least one on each piece and at most one to a block, the tallest near the middle. The plan gives each a place, a footprint and its stories (step 5); the buildings come with their blocks later in this slice.
+
+### Slice F: downtown blocks and shops along main roads
+
+*Approved, slice F.* What fills a medium city's downtown and the land for shops along its main roads. Both are sites as in slice D, laid out a tile at a time from the plan and the tile's own number alone: a city has hundreds of tiles, and only those the storm or the camera comes near are ever laid out.
+
+- **Downtown's streets** are 12.2 m between curbs: two lanes and cars at both curbs, as on a small town's main street. Every block of the old grid is there (no street left out, no row of blocks out of line), corners are rounded at 4.6 m (NACTO's *Urban Street Design Guide*: 10 to 15 ft in cities), and power lines lie underground, so no poles stand there.
+- **A block is one site,** from curb to curb, with a 4 m sidewalk on all four sides and buildings on all four, wall to wall, their fronts to their streets:
+  - *Along its two long sides* rows of buildings 18 to 30 m deep. Where the plan has a high-rise (Slice F: the map) it stands at the very corner the plan names, with its footprint and stories, and the row goes on beside it.
+  - *Across its short sides* one or two narrow shops beside the drive, so that nobody sees the cars from the street.
+  - *In the middle* a lane from one side street through to the other, or to a curb no more than 45.7 m in, with stalls along both sides wherever the buildings leave room. The ground between the stalls and the back walls is paved for walking.
+- **What stands there** changes with the distance from the city's middle: next to it one building in six has 5 or 6 stories, nearly half are offices, mostly of 3 or 4 (Spec 22's low-rise), and the rest old brick shops of 2 or 3; at downtown's edge three in four are old brick, mostly of one story *(estimates, from the skylines and the shares of building ages under Published data)*. None but the plan's high-rises has 7 stories or more.
+- **A few whole small lots toward its edge** (Parking): a gap between two buildings of a row, one double row of stalls wide, open to the street and to the lane behind. None within 200 m of the city's middle, at most one a block.
+- **Greens:** in some of the other blocks the gap is a small lawn 12 to 17 m wide with a row of trees and a walk through to the lot behind. No trees stand along the curbs: the smallest needs 3.4 m to a wall for its roots, and a 4 m sidewalk has 2.4 left *(measured)*.
+- **Shops since 1950 along a main road:** a piece of land for shops is 402 m square and lies at a corner of its tile. Along the busier of its roads goes a strip 151 m deep, room for large stores with their trucks' court, along the other one 82 m deep: rows of shops, small shops on their own, and offices. What lies behind them belongs to the neighborhood *(with the whole city, later in this slice)*. A large store comes first, then what still fits, a mixture drawn anew for each piece.
+- **Offices:** a low-rise of 1,000 to 2,600 m² with 2 or 3 stories behind a lawn, its cars behind it, by a drive past one side with a walk beside it.
 
 ## Interface
 
