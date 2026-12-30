@@ -79,6 +79,7 @@ export class TownRoads {
   /** Rows not in use, as runs [from, to), in order. */
   private free: [number, number][];
   private readonly held = new Map<number, [number, number]>();
+  private readonly grounds = new Map<number, [number, number]>();
 
   constructor(
     private readonly grid: TileGrid,
@@ -113,14 +114,25 @@ export class TownRoads {
     const k = this.free.findIndex(([a, b]) => b - a >= need);
     const key = i + j * this.grid.n;
     // (No room: its paved share does. No road: neither.)
-    if (k < 0 || !need) return this.entry(key, [-1, 0, 0, r.share, 0, 0, 0, 0, 0, 0, 0, 0]);
+    if (k < 0 || !need) return this.entry(key, [-1, 0, 0, r.share, 0, 0, 0, 0, 0, 0, ...this.groundOf(key)]);
     const run = this.free[k]!;
     const from = run[0];
     run[0] += need;
     if (run[0] === run[1]) this.free.splice(k, 1);
     this.held.set(key, [from, from + need]);
     this.send(this.rows, 0, from, ROW, need, r.texels);
-    this.entry(key, [from, r.nx, r.nz, r.share, r.x, r.z, r.pieces, r.drives, r.list, 1, 0, 0]);
+    this.entry(key, [from, r.nx, r.nz, r.share, r.x, r.z, r.pieces, r.drives, r.list, 1, ...this.groundOf(key)]);
+  }
+  /** Whether the ground's colors of a tile are there: to 4 m, and to 17 m (groundLook.ts). */
+  ground(i: number, j: number, near: boolean | null, far: boolean | null = null): void {
+    const key = i + j * this.grid.n;
+    const was = this.groundOf(key);
+    this.grounds.set(key, [near === null ? was[0] : Number(near), far === null ? was[1] : Number(far)]);
+    const { data } = this.table.image as unknown as { data: Float32Array };
+    this.entry(key, [...data.subarray(4 * T * key, 4 * T * key + 10), ...this.groundOf(key)]);
+  }
+  private groundOf(key: number): [number, number] {
+    return this.grounds.get(key) ?? [0, 0];
   }
   drop(i: number, j: number): void {
     const key = i + j * this.grid.n;
@@ -136,7 +148,7 @@ export class TownRoads {
       return l;
     }, []);
     const { data } = this.table.image as unknown as { data: Float32Array };
-    this.entry(key, [-1, 0, 0, data[4 * T * key + 3]!, 0, 0, 0, 0, 0, 1, 0, 0]);
+    this.entry(key, [-1, 0, 0, data[4 * T * key + 3]!, 0, 0, 0, 0, 0, 1, ...this.groundOf(key)]);
   }
   private entry(key: number, v: number[]): void {
     const { data } = this.table.image as unknown as { data: Float32Array };
@@ -146,6 +158,7 @@ export class TownRoads {
   }
   /** After a lost graphics context: the tiles come again. */
   forget(): void {
+    this.grounds.clear();
     for (const key of [...this.held.keys()]) this.drop(key % this.grid.n, Math.floor(key / this.grid.n));
     this.table.needsUpdate = this.rows.needsUpdate = true;
   }

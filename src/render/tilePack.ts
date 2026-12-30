@@ -20,6 +20,7 @@ import { TreeStand } from "../sim/trees";
 import { VehicleYard } from "../sim/vehicles";
 import { createBlockLayer } from "./blocks";
 import { farmParts } from "./farms";
+import { FAR_LEVEL, farGround, groundColors } from "./groundLook";
 import { houseParts } from "./houses";
 import { createPoleLayer } from "./poles";
 import { cellMiddle, cellOf, CELLS } from "./tileField";
@@ -37,6 +38,8 @@ export interface TileMeta {
   i: number;
   j: number;
   roads: TileRoads;
+  /** Its ground's colors, from 17 m a point up (groundLook.ts). */
+  ground: Uint8Array[];
   /** Its tallest thing (m). */
   top: number;
   /** How far what stands in each of its cells reaches out of the cell, and at last out of the tile (m). */
@@ -74,6 +77,8 @@ export interface FullPack {
   i: number;
   j: number;
   parts: PartPack[];
+  /** What covers its ground, and its colors at every size. */
+  ground: { kinds: Uint8Array; colors: Uint8Array[] } | null;
 }
 export type Pack = BlockPack | FullPack;
 /** What the page has to know of a town to draw it at all. */
@@ -83,8 +88,8 @@ export interface TownHead {
   z0: number;
   /** Tiles to a side. */
   n: number;
-  /** Land in square cells: `size` m a side, `n` to a side of the town, 1 where it is built up. */
-  land: { size: number; n: number; lawn: Uint8Array };
+  /** Land in square cells: `size` m a side, `n` to a side of the town, their colors from afar and, fourth, whether they are built up. */
+  land: { size: number; n: number; colors: Uint8Array };
   /** The color of what stands there seen from the side, and how much there is of it (m² of outline to a m² of ground). */
   side: { r: number; g: number; b: number; cover: number };
 }
@@ -189,7 +194,7 @@ export function packBlock(w: WholeTown, bi: number, bj: number): BlockPack {
       boxes.push(...pack(q));
     }
     for (const q of trees.order) crowns.push(...packTree(t.trees[q]!, mid.x, mid.z));
-    tiles.push({ i, j, roads: tileRoads(t.net, w.tiles.x0 + i * TILE, w.tiles.z0 + j * TILE), ...reachOf(t, c), slots });
+    tiles.push({ i, j, roads: tileRoads(t.net, w.tiles.x0 + i * TILE, w.tiles.z0 + j * TILE), ground: t.ground ? groundColors(t.ground).slice(FAR_LEVEL) : [], ...reachOf(t, c), slots });
   }
   boxesFrom[CELLS * B * B] = boxes.length / BOX_SIZE;
   crownsFrom[CELLS * B * B] = crowns.length / CROWN_SIZE;
@@ -288,7 +293,7 @@ export class TilePacker {
   head(): TownHead {
     const { town } = this;
     const cells = town.cover.cells!;
-    return { kind: "head", x0: town.x0, z0: town.z0, n: town.n, land: { size: cells.size, n: cells.n, lawn: cells.lawn }, side: sideOf(town) };
+    return { kind: "head", x0: town.x0, z0: town.z0, n: town.n, land: { size: cells.size, n: cells.n, colors: farGround(town) }, side: sideOf(town) };
   }
 
   full(i: number, j: number): FullPack {
@@ -312,7 +317,8 @@ export class TilePacker {
       cars.sync(new VehicleYard(t.cars, null), { x: 1e6, y: 0, z: 1e6 }, false);
       parts.push(...partsOf(cars.group, c));
     }
-    return { kind: "full", i, j, parts };
+    // (Its bytes are the town's own: a copy goes to the page.)
+    return { kind: "full", i, j, parts, ground: t.ground && { kinds: t.ground.slice(), colors: groundColors(t.ground) } };
   }
 
   make(o: { kind: "block"; bi: number; bj: number } | { kind: "full"; i: number; j: number }): Pack {
@@ -322,7 +328,7 @@ export class TilePacker {
 
 /** The buffers a pack can hand over without a copy. */
 export function buffersOf(p: Pack): ArrayBuffer[] {
-  const all = p.kind === "block" ? [p.boxes, p.boxesFrom, p.crowns, p.crownsFrom, ...p.tiles.flatMap((t) => [t.roads.texels, t.slots])] : p.parts.flatMap((q) => [q.from, q.homes ?? null, q.matrices, q.colors, ...q.more.map((m) => m.data)]);
+  const all = p.kind === "block" ? [p.boxes, p.boxesFrom, p.crowns, p.crownsFrom, ...p.tiles.flatMap((t) => [t.roads.texels, t.slots, ...t.ground])] : [...p.parts.flatMap((q) => [q.from, q.homes ?? null, q.matrices, q.colors, ...q.more.map((m) => m.data)]), ...(p.ground ? [p.ground.kinds, ...p.ground.colors] : [])];
   return all.filter((a) => a !== null).map((a) => a.buffer as ArrayBuffer);
 }
 

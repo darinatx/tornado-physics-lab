@@ -27,6 +27,8 @@ import { lotVehicles, roadVehicles } from "../vehicles";
 import type { VehicleSpec } from "../vehicles";
 import { draws, FOR, mix } from "./draws";
 import type { TreePlace } from "./country";
+import type { OpenLand } from "./fields";
+import { layGround } from "./tileGround";
 import { CurbIndex, homesOf, Places } from "./homes";
 import type { Front, Ground, Home, HomeStreet, Paved } from "./homes";
 import { fitTo } from "./land";
@@ -68,7 +70,9 @@ export interface TilePlan {
   /** The plan's pieces of land that farmsteads stand on. */
   farmland?: ReadonlySet<number>;
   /** Trees in open country. */
-  countryOf?(i: number, j: number): TreePlace[];
+  countryOf?(i: number, j: number, ground: Uint8Array): TreePlace[];
+  /** Fields, creeks and what grows there (Slice D2); a whole town's. */
+  land?: OpenLand;
   /** A whole town's: its tiles round off the crossings of its main roads and carry the poles along them. (The four square miles lay their own.) */
   whole?: boolean;
 }
@@ -248,6 +252,8 @@ export interface Tile {
   sites: Site[];
   /** What is paved in it and round it. */
   net: RoadNet;
+  /** What covers its ground (tileGround.ts); without fields and creeks: none. */
+  ground: Uint8Array | null;
   trees: TreeSpec[];
   poles: PoleSpec[];
   cars: VehicleSpec[];
@@ -337,10 +343,11 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   const walls: Walls = new Places(30);
   for (const h of homes) walls.add(h);
   for (const s of sites) for (const b of [...s.blocks, ...(s.house ? [s.house] : []), ...(s.sheds ?? [])]) for (const q of inPieces(b)) walls.add({ x: q.x, z: q.z, spec: q });
-  const trees = treesOf(p, i, j, streets, homes, sites, walls, net);
+  const ground = p.land ? layGround(p.land, p, i, j, { homes: [...homes.map((h) => h.spec), ...sites.flatMap((s) => s.house ?? [])], sites, net }) : null;
+  const trees = treesOf(p, i, j, streets, homes, sites, walls, net, ground);
   const cars = carsOf(p, i, j, streets, homes, net);
   const parked = sites.flatMap((s, k) => lotVehicles(mix(p.number, FOR.cars, i, j, k + 1), s));
-  return { i, j, graph, streets, stretches, corners, homes, sites, net, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: [...cars, ...parked].map((c, id) => ({ ...c, id })) };
+  return { i, j, graph, streets, stretches, corners, homes, sites, net, ground, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: [...cars, ...parked].map((c, id) => ({ ...c, id })) };
 }
 
 function circleCorners(c: Point, out: Path): Corner[] {
@@ -380,7 +387,7 @@ export function wallDistance(b: Pick<HouseSpec, "x" | "z" | "yaw" | "width" | "d
   return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - b.width / 2), Math.max(0, Math.abs(dx * s + dz * c) - b.depth / 2));
 }
 
-function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], sites: readonly Site[], walls: Walls, net: RoadNet): TreeSpec[] {
+function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], sites: readonly Site[], walls: Walls, net: RoadNet, ground: Uint8Array | null): TreeSpec[] {
   const r = draws(p.number, FOR.trees, i, j);
   const row = TOWN_ROADS.strip.local / 2 + TREES.streetSetback;
   const places: Point[] = [];
@@ -396,7 +403,7 @@ function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], ho
   const seed = mix(p.number, FOR.trees, i, j, 1);
   const out: TreeSpec[] = [];
   const stand = new Places<TreeSpec>(12);
-  for (const t of [...rowTrees(seed, places), ...lotTrees(seed, homes.map((h) => h.spec), [], false), ...rowTrees(mix(p.number, FOR.trees, i, j, 2), sites.flatMap((s) => s.trees)), ...openTrees(mix(p.number, FOR.trees, i, j, 3), p.countryOf?.(i, j) ?? [])]) {
+  for (const t of [...rowTrees(seed, places), ...lotTrees(seed, homes.map((h) => h.spec), [], false), ...rowTrees(mix(p.number, FOR.trees, i, j, 2), sites.flatMap((s) => s.trees)), ...openTrees(mix(p.number, FOR.trees, i, j, 3), (ground && p.countryOf?.(i, j, ground)) ?? [])]) {
     if (roadWithin(net, t.x, t.z, t.dbh / 2 + TREES.partClear)) continue;
     const plate = rootPlate(t) + TREES.wallClear;
     if (!walls.every(t.x, t.z, 16 + plate, (h) => wallDistance(h.spec, t.x, t.z) >= plate)) continue;

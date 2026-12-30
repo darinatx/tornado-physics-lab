@@ -22,6 +22,7 @@ import type { World } from "../sim/world";
 import type { Eye } from "./farShapes";
 import { createBlockLayer } from "./blocks";
 import { farmShapes } from "./farms";
+import { GroundColors } from "./groundLook";
 import { createHouseLayer } from "./houses";
 import { createPoleLayer } from "./poles";
 import { CELLS, FULL, NEAR, NOT, READY, runsOf, SIMPLE, TileField } from "./tileField";
@@ -153,6 +154,7 @@ export interface TownView {
   readonly group: THREE.Group;
   readonly head: TownHead;
   readonly roads: TownRoads;
+  readonly ground: GroundColors;
   /** Before each picture: ask for what it needs, take what is ready, and show it. `height`: the picture's (pixels). `world`: the storm's, whose layers draw
    *  the trees, poles and cars of the tiles that have joined, and the homes something has happened to. */
   update(camera: THREE.PerspectiveCamera, eye: Eye, height: number, world?: Joined | null): void;
@@ -182,6 +184,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
   const grid = { x0: head.x0, z0: head.z0, n: head.n };
   const field = new TileField(grid);
   const roads = new TownRoads(grid, send);
+  const ground = new GroundColors(send);
   const kinds = prototypes();
   const shapes = { boxes: houseShape(), trees: crownShape() };
   const looks = { boxes: simpleMaterial(false), trees: simpleMaterial(true) };
@@ -282,6 +285,11 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       roads.put(m.i, m.j, m.roads);
       // (On the graphics card now.)
       m.roads.texels = new Float32Array(0);
+      if (m.ground.length) {
+        ground.putFar(m.i, m.j, m.ground);
+        roads.ground(m.i, m.j, null, true);
+        m.ground = [];
+      }
       for (const q of joined.get(keyOf(m.i, m.j)) ?? []) takeSimple(piece, m, q);
     }
   }
@@ -365,6 +373,10 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     const t = field.tileAt(p.i, p.j);
     if (!t || t.full !== 1) return;
     t.full = READY;
+    if (p.ground) {
+      ground.putNear(p.i, p.j, p.ground.kinds, p.ground.colors);
+      roads.ground(p.i, p.j, true);
+    }
     let size = 0;
     const own = (data: Float32Array, n: number, keep = false) => {
       size += data.byteLength;
@@ -450,6 +462,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     const o = wholes.get(t);
     if (!o) return;
     drop(o.group);
+    roads.ground(t.i, t.j, false);
     bytes -= o.bytes;
     wholes.delete(t);
   }
@@ -459,7 +472,10 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     // (A piece never drawn has nothing on the graphics card.)
     drop(p.group);
     bytes -= p.pack.boxes.byteLength + p.pack.crowns.byteLength;
-    for (const m of p.pack.tiles) roads.drop(m.i, m.j);
+    for (const m of p.pack.tiles) {
+      roads.drop(m.i, m.j);
+      roads.ground(m.i, m.j, null, false);
+    }
     pieces.delete(b);
   }
   function clear(): void {
@@ -476,6 +492,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     group,
     head,
     roads,
+    ground,
     get complete() {
       return complete;
     },
@@ -545,11 +562,13 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     restored() {
       clear();
       roads.forget();
+      ground.restored();
       field.forget();
     },
     dispose() {
       clear();
       roads.dispose();
+      ground.dispose();
       source.dispose();
       group.removeFromParent();
     },

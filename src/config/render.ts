@@ -336,6 +336,8 @@ export const TOWN_VIEW = {
   rows: 4096,
   /** Spacing of the points a lookup cell's paved share is counted at (m). */
   shareStep: 8,
+  /** From the first distance to the second (m) the ground's colors go over from those to 4 m to those to 17 m; tiles in full reach that far. */
+  groundNear: [2200, 3000],
 } as const;
 
 /** The governors and the frame test (Spec 21). */

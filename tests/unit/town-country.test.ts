@@ -39,7 +39,7 @@ describe("Spec 24 — trees in open country", () => {
       const farms = new Farms(p, t).places;
       for (let j = 0; j < t.nx; j++)
         for (let i = 0; i < t.nx; i++) {
-          const l = t.countryOf!(i, j);
+          const l = t.countryOf!(i, j, layTile(t, i, j).ground!);
           expect(countryFaults(p, t, i, j, l), `${type} ${p.number} tile ${i}, ${j}`).toEqual([]);
           rows += l.filter((o) => o.setting === "belt").length;
           groves += Number(l.some((o) => o.setting === "grove") || farms.has(j * t.nx + i));
@@ -63,7 +63,7 @@ describe("Spec 24 — trees in open country", () => {
       for (let j = 1; j < t.nx - 1; j++)
         for (let i = 1; i < t.nx - 1; i++) {
           if ((i + 2 * j) % 5 || Array.from({ length: 16 }, (_, k) => p.use[(j * 4 + (k >> 2)) * p.n + i * 4 + (k & 3)]).some((u) => u !== USE.none)) continue;
-          asked += t.countryOf!(i, j).length;
+          asked += t.countryOf!(i, j, layTile(t, i, j).ground!).length;
           stand += layTile(t, i, j).trees.filter((o) => o.setting === "belt" || o.setting === "grove").length;
           const s = sumsOfTile(w, i, j);
           for (const k of ["foot", "front", "hFoot"] as const) all[k] += s[k].reduce((a, b) => a + b, 0);

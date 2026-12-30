@@ -35,6 +35,8 @@ export interface TownTile {
   trees: TreeSpec[];
   poles: PoleSpec[];
   cars: VehicleSpec[];
+  /** What covers its ground, a byte a point (tileGround.ts); an example's: none. */
+  ground: Uint8Array | null;
   /** Its roads, in the plan's coordinates: they lie (dx, dz) from the world's. */
   net: RoadNet;
 }
@@ -187,6 +189,7 @@ export class WholeTown implements RoadMap {
       trees: t.trees.map(move),
       poles: t.poles.map((p) => (p.stay ? { ...move(p), stay: { ...p.stay, x: p.stay.x - dx, z: p.stay.z - dz } } : move(p))),
       cars: t.cars.map(move),
+      ground: t.ground,
       net: t.net,
     };
     this.give(key, tile);

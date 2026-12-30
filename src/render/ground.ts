@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { RENDER, TOWN_VIEW, TRACK_DRAW } from "../config/render";
 import { TERRAIN } from "../config/terrain";
-import { SECTION } from "../config/towns";
+import { TILE } from "../config/towns";
 import type { CoverKind } from "../config/terrain";
 import { isRoadMap, isRoads } from "../core/terrain/paving";
 import { groundAt, isField } from "../core/terrain/roughness";
@@ -16,6 +16,7 @@ import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
 import { TrackLayer } from "./groundTrackLayer";
+import { GroundColors } from "./groundLook";
 import { RoadLayer } from "./roads";
 import type { TownHead } from "./tilePack";
 import { TownRoads } from "./townRoads";
@@ -241,7 +242,7 @@ export interface Ground {
   /** Show the peak-wind layer over the track (Spec 19 v1.3). */
   setPeakWind(on: boolean): void;
   /** Draw a generated town's ground, out to the horizon round the camera, in place of the square one (REND-50; null: the square one). */
-  setTown(town: { head: TownHead; roads: TownRoads } | null): void;
+  setTown(town: { head: TownHead; roads: TownRoads; ground: GroundColors } | null): void;
   /** Before each picture: the ground goes with the camera. */
   follow(x: number, z: number): void;
   /** After a lost graphics context. */
@@ -255,19 +256,21 @@ const WHOLE = `{
   vec2 wxz = vWhole;
   vec2 wpx = max(fwidth(wxz), vec2(1e-4));
   float size = max(wpx.x, wpx.y);
-  // Built-up land and fields, in squares that blend into each other.
+  // From afar: built-up land and fields, in squares that blend into each other.
   vec2 cu = (wxz - wholeRect.xy) / wholeRect.z - 0.5;
   vec2 sharp = clamp((fract(cu) - 0.5) * wholeRect.z / max(${TERRAIN.coverBlend.toFixed(1)}, size) + 0.5, 0.0, 1.0);
-  float lawn = textureLod(wholeLand, (floor(cu) + 0.5 + sharp) / wholeRect.w, 0.0).r;
-  // (Fields lie along the section lines, as the roads do.)
-  diffuseColor.rgb *= texture2D(map, (wxz - wholeRect.xy) / ${SECTION.toFixed(3)}).rgb;
-  vec3 lawnC = textureLod(lawnMap, vec2(0.5), 9.0).rgb * mix(0.93 + 0.14 * streetNoise(wxz / 11.0), 1.0, smoothstep(4.0, 16.0, size));
-  diffuseColor.rgb = mix(diffuseColor.rgb, lawnC * 1.25, lawn);
+  vec4 land = textureLod(wholeLand, (floor(cu) + 0.5 + sharp) / wholeRect.w, 0.0);
+  float lawn = land.a;
+  float away = length(wxz - cameraPosition.xz);
+  vec2 rel = wxz - wholeRect.xy;
+  vec2 tile = floor(rel / ${TILE.toFixed(4)});
+  vec4 has = tile.x < 0.0 || tile.y < 0.0 || tile.x >= tileGrid.z || tile.y >= tileGrid.z ? vec4(0.0) : texelFetch(tileTable, ivec2(3 * int(tile.x) + 2, int(tile.y)), 0);
+  // (Its colors are what the light falls on: no material's of their own.)
+  diffuseColor.rgb = groundTint(wxz, rel, has, away, land.rgb);
   vec4 street = tileSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)), lawn);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
   diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, lawn, street.a);
   // Beyond the last shapes: what stands there hides the more of the ground the flatter one looks at it.
-  float away = length(wxz - cameraPosition.xz);
   float hidden = lawn * (1.0 - exp(-wholeSide.w * away / max(cameraPosition.y, 1.0)));
   diffuseColor.rgb = mix(diffuseColor.rgb, wholeSide.rgb, hidden * smoothstep(${(TOWN_VIEW.blend * TOWN_VIEW.reach).toFixed(1)}, ${TOWN_VIEW.reach.toFixed(1)}, away));
   if (roughOn > 0.5) {
@@ -344,7 +347,7 @@ uniform mat3 lawnXf;
 uniform mat3 paveXf;
 ${TrackLayer.glslHead}
 ${StreetLayer.glslHead}
-${whole ? TownRoads.glslHead : RoadLayer.glslHead}`,
+${whole ? TownRoads.glslHead + GroundColors.glslHead : RoadLayer.glslHead}`,
       )
       .replace(
         "#include <map_fragment>",
@@ -421,16 +424,18 @@ ${whole ? TownRoads.glslHead : RoadLayer.glslHead}`,
       // (No storm view's apron round it: this one reaches as far.)
       scene.userData.wideGround = !!town;
       if (!town) return;
-      const { head, roads } = town;
-      const land = new THREE.DataTexture(Uint8Array.from(head.land.lawn, (v) => (v ? 255 : 0)), head.land.n, head.land.n, THREE.RedFormat);
-      land.unpackAlignment = 1;
+      const { head, roads, ground } = town;
+      const land = new THREE.DataTexture(head.land.colors, head.land.n, head.land.n, THREE.RGBAFormat);
+      land.colorSpace = THREE.SRGBColorSpace;
+      // (Beyond the plan the country goes on like this.)
+      land.wrapS = land.wrapT = THREE.MirroredRepeatWrapping;
       land.minFilter = land.magFilter = THREE.LinearFilter;
       land.needsUpdate = true;
       uniforms.wholeLand.value = land;
       uniforms.wholeRect.value.set(head.x0, head.z0, head.land.size, head.land.n);
       // (Its color is what the shader multiplies by the light, as the ground's own.)
       uniforms.wholeSide.value.set(head.side.r, head.side.g, head.side.b, head.side.cover);
-      whole = new THREE.Mesh(wholeShape(), look("whole", roads.uniforms));
+      whole = new THREE.Mesh(wholeShape(), look("whole", { ...roads.uniforms, ...ground.uniforms }));
       whole.userData.wide = true;
       whole.frustumCulled = false;
       scene.add(whole);

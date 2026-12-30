@@ -3,6 +3,7 @@ import { TILE, TOWN_LOTS as L, USE } from "../../config/towns";
 import type { Age, Use } from "../../config/towns";
 import { countryPlaces } from "./country";
 import { Farms } from "./farms";
+import { OpenLand } from "./fields";
 import { TileLand } from "./land";
 import type { Other } from "./land";
 import type { TownPlan } from "./plan";
@@ -29,6 +30,7 @@ export function townTiles(p: TownPlan): TilePlan {
   /** Whether a tile's edge lies along a small town's main street. */
   const main = (alongZ: boolean, i: number, j: number): boolean =>
     small && Array.from({ length: q }, (_, e) => (alongZ ? [[i * q - 1, j * q + e], [i * q, j * q + e]] : [[i * q + e, j * q - 1], [i * q + e, j * q]])).some((l) => l.some(([a, b]) => p.use[b! * n + a!] === USE.main));
+  const land = new OpenLand(p);
   const tiles: TilePlan = {
     number: p.number,
     x0,
@@ -63,13 +65,14 @@ export function townTiles(p: TownPlan): TilePlan {
     },
     paving: (i, j) => access.paving(i, j),
     whole: true,
+    land,
+    countryOf: (i, j, ground) => countryPlaces(land, tiles, i, j, ground),
   };
   const town = small || p.type === "rural" ? new SmallTown(p, tiles) : null;
   // (The country round the larger towns comes with them.)
   const farms = small || p.type === "rural" ? new Farms(p, tiles) : null;
   if (farms) {
     tiles.farmland = farms.land;
-    tiles.countryOf = (i, j) => countryPlaces(p, tiles, i, j, farms.places.has(j * N + i));
     // (A farm's tile has no other homes, so its house is its first.)
     tiles.sitesOf = (i, j) => {
       const farm = farms.of(i, j, homeId(tiles, i, j));
