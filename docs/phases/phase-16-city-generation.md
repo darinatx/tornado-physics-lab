@@ -23,6 +23,7 @@ as sound for the physics as today's mixed town.
 | Streets near freeways | Dead ends only where they are worth having, and no streets round a ramp to avoid one. Main roads go straight on where they can. Two streets that nearly face each other across a main road become one. Checked on a sketch first, then **in every type of town** |
 | A freeway that ends at another | **A wide split with every turn,** the two left turns on bridges. Not a trumpet: "looks weird" |
 | Parking | **Planned with the buildings:** apartments, shops, offices, industry and the rest (Spec 24, Parking). The mock-up has it in every town type |
+| Where town meets country | **Blended, in a slice of its own after slice D, before farm buildings** (2026-12-30): "all of a sudden you hit just super green grass and it just doesn't look natural" |
 
 Agreed earlier: barns, outbuildings and grain silos come with the rural settlements (2026-12-23); highways are laid here and their crossings marked, and Phase 17 raises them.
 
@@ -131,6 +132,29 @@ Two unknowns can sink the plan, so they come first.
 - **Parking, first piece:** one shop with its field, one apartment court and one shed with a truck court, at an angle, shown before any town is filled. Then the small town's: at the curb and behind its main street, at the school and the church.
 - Names, the town picker with New town and the number, the tornado's start outside the outline, street names in the storm report.
 
+### D2 — Where town meets country
+
+*Added on 2026-12-30 at the user's wish.* Between D and E, so that the later letters keep their meaning. After D, because the edge needs its farmsteads, country roads and sites; before E to G, so that farm buildings and cities come into a finished countryside.
+
+*What is wrong now* (small town 1, looked at in the app and in the code):
+- **One lawn for everything.** The ground of a generated town knows two kinds of land: a 400 m cell of any use is mowed lawn, the rest is farmland (`cells.lawn` in `src/sim/towns/whole.ts`). The plan already knows open land, parks and large lots; the ground doesn't use it.
+- **The color.** The town's grass is 2.7 times as green as the mean of the eight field colors and 1.6 times as colorful (OKLab), and the same everywhere.
+- **The line.** Lawn becomes field within 5 m, along the straight sides of 400 m cells.
+- **Bare fields.** No shelterbelt, grove or tree row round a generated town yet (part of D, Spec 24, Beyond the outline), and the same 8 × 8 fields come back every mile.
+
+*What it does:*
+1. **Kinds of ground by parcel, not by cell:** mowed grass round homes and on kept lots; rough grass on empty land, along roads and in what is left over; pasture, hay, crops and bare soil beyond. Each kind is one thing for the picture, the roughness (Spec 17) and the ground's marks (Spec 19), never paint alone.
+2. **An edge with depth:** homes thin out to large lots, those to small pastures, and those to whole fields. Land runs up to roads, property lines and rows of trees, so that no straight side of a cell shows where nothing lies along it. Some of a town's sides stay sharp, as real ones do: a new subdivision against a field.
+3. **Colors of the storm season:** town grass calmer, fields livelier, by what grows in the Plains in April to June. Fields differ in size and shape within their section, and no patchwork repeats.
+4. **Trees:** shelterbelts, groves and rows along field edges and roads, and along the low land that the plan keeps open for creeks. The creek itself isn't drawn (Left out: rivers and lakes).
+
+- *Shown first:* one stretch of a small town's edge, about a mile, from the road and from the air, beside today's. *Then:* all five types, from the same two views. The user judges the look before any figure is fitted.
+- *Limits:* the two hand-made towns stay as they are, to the last bit. A tile still depends on the plan and its own number only (TOWN-21). Homes, streets and sites stay where they are; where the thinning edge can't be had without moving homes, that is a question for the user, with a picture.
+- *Physics:* roughness moves a little at the edge and on open land in town, so storms over generated towns change slightly. Measured once with `npm run compare` on a small town, and noted.
+- *Cost:* the ground's kinds should be near free in the picture *(estimate)*: one more lookup where there is one already. Trees are objects: counted a km², timed over open country and at a town's edge, and held to the targets below. If they cost too much, fewer near the storm's usual path is no way out; thinner rows everywhere are.
+- *Sources to find:* what grows when (USDA crop progress and cropland data for Kansas, Oklahoma and Iowa), field sizes, the share of pasture and of fields with a tree row, roughness of rough grass and of young crops, how homes thin out at the edge of towns.
+- *Done when:* the user finds the edge natural in every type, and its criteria pass: what is drawn is what the sim uses at any point; no cover changes along a cell's side without a road, a property line or trees there; neighbors at the edge differ in color by no more than a limit set from photographs; trees stand off roads, yards and lots.
+
 ### E — Farm buildings
 
 - Barns, then bins, then silos (Spec 25). One farmstead in the structure lab first. Then layout, calibration and cost, in that order.
@@ -185,6 +209,7 @@ The user accepted the figures for frames, loading, memory and graphics memory an
 | Ground tracks (Spec 19) | no crop lodged on a road, no soil scoured from one; rows line up with the fields |
 | Roughness (Spec 17) | the paved share of slanted roads; the uneven outline; a city's roughness from tiles that are laid out but not built |
 | Trees (Spec 15) | shelterbelts and groves stay outside an uneven outline, off roads and yards; the edge of town isn't a square any more |
+| New kinds of ground *(D2)*: roads and their shoulders, yards, lots, tile edges, the moving map's roughness window, the far picture's mean color, ground marks, the inspector, hand-made towns | one answer for picture, roughness and marks at any point; no seam between tiles or between near and far; marks right for each kind; the hand-made towns' ground untouched |
 | Poles and wires (Spec 23) | lines that bend: a pole at a bend carries a sideways pull even in calm air, which the model doesn't have yet |
 | Parked vehicles and their lots | stalls, curbs and driveways at any angle; none on a highway. A lot against its building, a neighbor's lot, a tree, a pole and a tile's edge; debris that lands on a full lot; trucks at their docks |
 | Buildings that wait for their wind, the frame's change log, the heavy engine's and the page's copies of the town | lists that grow during a run; numbers already given stay |
@@ -205,15 +230,15 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | 01 Wind field | time at full strength as long as 20 km take, up to 40 minutes for an EF0 (today 15 minutes); what the storm does over its life, stretched with it |
 | 04 Debris | a piece that comes down far away has its tile built first; the map's edges move with the storm, and behind it wait for what is in the air |
 | 05 City | its rules for stalls and lots, written for one grid, move to any angle; its Phase 16 notes point to Spec 24: the mixed town stays a choice and isn't replaced; the sim still defaults to houses-only |
-| 06 Rendering | what is out of view isn't drawn, by tile; far tiles in one piece; the ground out to the haze, following the camera; roads as lines and arcs in its shader (REND-35); barns, bins, silos; highway lines |
+| 06 Rendering | what is out of view isn't drawn, by tile; far tiles in one piece; the ground out to the haze, following the camera; roads as lines and arcs in its shader (REND-35); barns, bins, silos; highway lines; the ground's kinds and their colors, and no hard line round a town *(D2)* |
 | 07 Instruments | the Town control, New town, name and number; the town's map with the path; INST-24 for generated towns; the tally in a city that isn't built whole |
 | 08 Sim loop | the town's own number beside the seed; tiles that join a running sim, on every thread; the size target measured on the largest generated town (SIM-19) |
 | 11 Storm structure | where the path lies on a town with an outline |
-| 15 Trees | country trees round any outline; street trees along any road |
+| 15 Trees | country trees round any outline, rows along field edges, roads and low land *(D2)*; street trees along any road |
 | 16 Storm report | the wait for the last debris (REP-28) and the record on a 20 km path; town and street names; "no real places" reworded; farm indicators |
-| 17 Terrain | cover by parcel instead of rectangles; slanted roads' paved share (TERR-29); filled tile by tile; its note on road networks |
+| 17 Terrain | cover by parcel instead of rectangles, with rough grass, pasture and kinds of field beside farmland and lawn *(D2)*; slanted roads' paved share (TERR-29); filled tile by tile; its note on road networks |
 | 18 Benchmark | the timed test of the generated towns; budgets unchanged |
-| 19 Ground tracks | a track up to 20 km long on a map that moves; country roads and fields lined up with section lines |
+| 19 Ground tracks | what a tornado does to each new kind of ground *(D2)*; a track up to 20 km long on a map that moves; country roads and fields lined up with section lines |
 | 21 Mobile | the opening town on a phone |
 | 22 Building types | farm buildings share its framework; parking and layouts at any angle; the size limits per type; heights without a gap: mid-rises have 5–14 stories and towers 24–38 today, and downtowns need everything from 12 to 72 |
 | 23 Poles and vehicles | shares of taken stalls for offices; trailers in truck courts; lines along any street, the pull at a bend; the farmstead's vehicles |
@@ -226,6 +251,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | `tests/unit/any-street.test.ts` *(slice B)* | each pair in "What it can meet" at 0°, 30°, 45°, 90° and 137°, lines of poles along any street, and a storm over two tiles side by side |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
 | `tests/unit/town-tiles.test.ts` | *(slice B)* one tile of each age by itself, TOWN-46 to 48. *(Slice C)* TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
+| `tests/unit/town-edge.test.ts` *(slice D2)* | the criteria above; their numbers follow TOWN's last one when the slice is written, since D still adds some |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
 | existing unit files | TOWN-11 (terrain), 15 (benchmark fingerprints), 16 (instruments); one test for each pair in "What it can meet" |
 | `tests/validation/generated-towns.test.ts` | TOWN-17, 20 and 30: an EF4 over a town of each type, with the alarm for impossible values and the pass-through check |
@@ -244,6 +270,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 7. **Shops with full lots put thousands of cars side by side** in the wind's way: as many a km² as the mixed town on average, but far more along a main road. Slice F times it.
 8. **Generated towns can look generated.** The contact sheet and the user's eye after every slice are the check; the figures alone aren't.
 9. **Memory** *(new, slice A)*. A built km² takes some 0.1 GB, because every thread keeps a copy of the town; a metro may come to 2.5 to 2.9 GB *(estimate)* where 2.5 is the target. Slice C can bring it down: the heavy engine and the detail zone need only what stands near the storm.
+10. **A blended edge can blur the town** *(new, D2)*. From afar one should still see where the town ends. The stretch shown first is judged from the air as well as from the road.
 
 ## Left out
 
