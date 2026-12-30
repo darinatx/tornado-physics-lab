@@ -182,8 +182,8 @@ The user accepted the figures for frames, loading, memory and graphics memory an
 
 | | Today, mixed town | Largest town, target | Measured in slice A | Measured in slice C, homes and streets only |
 |---|---|---|---|---|
-| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D | **missed** over the densest homes of a large city: 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim worker). Accepted for now by the user (2026-12-29), for slice H (BL-153) |
-| The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C | slice D times it (TOWN-24) |
+| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D | **missed** over the densest homes of a large city: 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim worker). Accepted for now by the user (2026-12-29), for slice H (BL-153). Slice D, small towns and farm country, whole: met, at most 3.73 (sim worker) and 4.08 (heavy engine), within the tests' 4.4 (TOWN-18) |
+| The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C | met in slice D: +0.4%, the same storm to the last bit (TOWN-24) |
 | Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 99.2% (chaser) to 100%. With four real mixed towns: 98.3% (quick turns and jumps) to 100%, after the fix in the slice notes | met: 98 to 100% from five cameras in a major metro, 99 to 100 in a large city. As a storm on a long path passes the camera, 0 to 2% late in a close look, 6 to 15% in a run that also measured memory |
 | Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 to 6.0 s with four mixed towns built, before their boxes were joined faster | met: 4.5 s in a major metro, 3.9 in a large city |
 | Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* | met: 1.0 GB in a major metro, 0.8 in a large city |
@@ -516,7 +516,7 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 | Graphics memory | at most 500 MB | 315 MB, 363 along the long path | 317 MB, 405 along the path | met |
 | Memory after the longest path, 20 km (first 50) | at most 3.0 GB | 1.65 GB after 10 km | 2.35 GB after 15.6 km; about 2.6 to 2.7 after 20 *(estimate)* | expected to be met; slice G measures it (TOWN-30) |
 | Each physics thread over the densest homes, EF4 wedge | 4 ms a step (tests 4.4) | 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim), in Node | not timed alone | **missed**, accepted for now, for slice H (BL-153) |
-| The same storm in a metro against a small town (TOWN-24) | at most 5% more | | | slice D times it |
+| The same storm in a metro against a small town (TOWN-24) | at most 5% more | | +0.4% *(slice D)* | met |
 | Hand-made towns | same run, within 10% | the same run to the last bit (mixed town); a step 7.87 ms against 7.84 (+0%, `bench:ab` against `73f04a4`) | | met |
 
 - *The densest homes.* Twice as many heavy pieces are moving at once there as in the mixed town (1,250 to 1,580 against 700 to 890), nearly all of them less than 30 s old: it is what an EF4 breaks, not what it drags along. In the app the storm falls to 0.70 to 0.83 of real time over them, since three busy threads also share the machine's memory. Tried and left out: laying slow pieces that lie higher than 1 m to rest once the core is past saves 23% of the heavy engine, but 4% fewer homes collapse and pieces are laid down and lifted again.
@@ -549,3 +549,58 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 - **No half-mile roads that only cross open land** (the user, 2026-12-29; TOWN-50). In 20 large cities 82% of those with nothing but open land, parks or fields on both sides are gone; the rest keep another road from stopping short. Large city 1: every home stays where it was in 995 of 1,002 quarter sections; in 7, whose streets led out to such a road, the streets are laid anew. The plan takes 11 ms longer (113 to 124), once at the start. No benchmark: it only takes objects away.
 - **Open land near downtown stays as it is for now** (the user, 2026-12-29, on a stretch 3 km south of the large city's downtown where more than half the squares are open land, against 16% in the oldest part as a whole). Look at it again with the user once the apartments stand (slice F). If it is still too empty, the plan's rule puts open land mostly toward the city's edge, which redraws the generated towns.
 - Drawing that could still be saved, if a denser town needs it: trunks and limbs under leaves beyond 2.8 km, far cars as boxes.
+
+
+### D — Small town and countryside (2026-12-30)
+
+**In the app:** the Town list holds Farm country, Small town, Medium city, Large metro, Major metro and the two hand-made towns. **New town** makes another of the type, the **Town number** brings one back, and below stand its name and how many live there. The larger types still have grass where shops, downtown, apartments, industry and schools will stand; the note under the list says so.
+
+**How it works** (Spec 24, Slice D):
+- *Sites.* A building, its lot, its walks and its ways in are planned as one piece, square to its road at any angle, before any home is placed. 14 layouts, and no two of one layout alike to half a meter (TOWN-51 to 57).
+- *The small town.* Its highway is its main street, with shops wall to wall and cars at the curb. Round it stand the town hall with the police, the fire station, newer shops, a large store, apartment courts, sheds and works, one school, churches on corners and mobile home parks at the edge. Homes fill the rest.
+- *The country.* Farmsteads with a gravel lane and yard, barns, sheds and bins, rows of trees between the fields, and on a rural map a hamlet of 24 to 60 homes at the crossing (TOWN-58 to 60). Barns and bins are only drawn until slice E.
+- *Numbers.* A typed building's number no longer depends on how many homes there are, so homes that join later move none (Spec 08).
+- *Names* for towns, streets, main roads and highways, all from the town's number. The storm report says "near Kessler Road and Main Street" (Spec 16, REP-31).
+- *The start.* Over a small town or a rural map the tornado begins 250 m outside the last buildings and goes through the middle (TOWN-12).
+
+**Shown to the user:** the first three sites at an angle, then all 14 layouts, then a whole small town, then 20 small towns and 20 pieces of farm country on two sheets. What changed at the user's word, all built: a pool, a walk and a lawn at the clubhouse; room for a tractor-trailer behind the store; walks that end where they stop being useful; ways in that match their lot, with no curb to drive over; more layouts, so that no lot looks cut from one mold; old shops for main street; a church, a school, a fire station and a town hall with the police. "Looks right" for the town and for the sheets (2026-12-30).
+
+**Storms over them.** Thirteen EF4 passes, at eleven angles to the streets: ten small towns (typical EF4) and, for the wide EF4, a whole small town and two pieces of farm country (`tests/validation/generated-towns.test.ts`, 12 minutes). Every home, typed building, heavy piece and scrap is watched at each step. What they found:
+- *Treetops thrown at 100 to 850 m/s,* in 4 of the 13. A top lying still on open ground was hurled up within one step, with nothing near it. The ground under a generated town was one box 80 km wide; the engine counts in single precision, and at that size it now and then puts a rounded crown
+  meters deep into it. It is nine overlapping boxes of 20 km now (Spec 04 v3.24, DEB-58), the size the hand-made towns have, where it never happened.
+- *What stands wall to wall let go parts inside its neighbor:* a steeple's gutter inside the nave, a school's walls inside its other wing, a low shop's parapet inside the taller one next door. Such a wall now has no gutter, glass or brick there and falls into its own building
+  (Spec 22 v1.25, BLDG-33). Churches and schools of the hand-made towns still do it (BL-155).
+- *Light scraps through a wall at its corner,* two in the 13 passes: an old weakness of the light pieces (BL-154, with BL-147), counted by the test. No heavy piece, vehicle or pole went through anything; a fallen pole's tip and a tree's trunk pressed a few centimeters into a slab's edge (BL-133).
+- *A wall panel pushed out of its own house:* one, in 17 passes. A fifth of a second after it broke off, a part of the house it was still 9.5 cm inside counted as solid again and pushed it out at 6.7 m/s (BL-157, low, older than this phase). The alarm counts this one case now and still fails on anything else.
+- *The streets' direction doesn't change the damage* (TOWN-20): homes along, at a slant to and across the wind stand 0.67 to 0.77 DOD above the same kind of home alone in the tornado's way; all of them 0.72, the hand-made mixed town's 0.83. What their neighbors lose makes the difference.
+
+**In the app** (EF4 wedge, right through small town 1): real time all the way (0.99 with the core over the middle), 101 to 114 frames a second on the M5 with other tests running beside it. The survey names streets throughout: "near Kessler Road and Drover Glen Lane, 0.4 km ENE of the town center".
+
+**Cost** (EF4 wedge, Apple M5, least of 2 runs, ms a physics step; budget 4, tests allow 4.4):
+
+| Busiest place of 20 | Sim worker | Heavy engine |
+|---|---|---|
+| Small town 10, across main street (90°) | 3.73 | 4.08 |
+| Small town 11 (60°) | 3.52 | 3.88 |
+| Farm country 18 (90°) | 1.65 | 0.54 |
+| *Hand-made mixed town, for comparison* | 4.09 | 3.98 |
+
+- No new work per step: farms, field trees, names and the picker add none, barns and bins are only drawn. What a small town costs is what stands under the core: 1,300 to 1,470 heavy pieces at once over the busiest, against 950 to 1,150 in the mixed town.
+- **A town's size costs nothing** (TOWN-24): the same storm over the same homes, equal to the last bit, takes 10.35 ms a step in a major metro 216 tiles across and 10.31 in a town cut off 7 tiles from there, for all the threads' work together: +0.4%, limit 5%.
+- Tried and left out: an endless plane as the ground. It threw no treetop either, but the engine then holds every body in the air against it: 6.4 ms a step instead of 4.25.
+
+**Tests:** TOWN-10, 12 to 14, 16 to 18, 20, 24, 43 to 45, 51 to 60, with BLDG-33, DEB-58 and REP-31. The hand-made towns run as at the slice's start to the last bit (`npm run same -- c7dc5b9`). No benchmark against the start: nothing the three scenes run has changed.
+
+*At the end (2026-12-30):* `verify:fast` passes (1,318 tests), and so do the storms over generated towns (TOWN-17 and 20), the timed tests on a quiet machine (TOWN-18 and 24) and `npm run same` against the slice's start.
+
+**What it taught**
+- *An alarm that watches everything finds what nobody would test for.* The thrown treetops needed a rounded shape, a very large ground and minutes of storm; no test of a tree would have been written that way.
+- *A cure has a cost too: time it.* The plane passed every test and made the engine 40% slower.
+- *Hold like against like.* Homes seemed half a damage step too weak in the new towns. The yardstick had no two-story homes in it; against the same home alone, towns old and new agree.
+- *Neighbors that touch are a case of their own.* Every building type was right by itself; a church's two parts, and shops wall to wall, weren't.
+- *An alarm that is only just over its limit still deserves a replay.* The first explanation, a blow from a faster panel, fitted the figures and was wrong; the list of contacts in that step showed it. The same with the metro: its storm differed because the test's town ended one tile too soon.
+- *Something worked out late mustn't be written back into the plan:* the neighbors, first stored in the plan's own buildings, made a town depend on which tile was laid first. TOWN-01's test caught it.
+
+**For the next slices**
+- D2 comes next: where town meets country. Barns and bins stand as plain shapes, and a storm passes through them, until slice E.
+- Light scraps at corners (BL-154, BL-147) are now seen in about one pass in four: worth deciding at the review.
