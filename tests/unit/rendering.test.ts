@@ -1222,9 +1222,8 @@ describe("Spec 06 v1.26 — a clean descent", () => {
     }
     expect(funnelFlare(H, air, cap)).toBe(cap);
     expect(funnelFlare(tip - 1, air, cap)).toBe(0);
-    // the storm view's profile is that rule, in km, up to H (the shader carries it 100 m on into
-    // the wall cloud, fading out: RENDER.funnelJoin)
-    expect(RENDER.funnelJoin).toBe(100);
+    // the storm view's profile grows toward that rule, in km, up to H (REND-71; the shader carries it on inside the wall
+    // cloud to the storm's base)
     const out = new Float32Array(24);
     stormFunnelProfile(out, air, tip, H, cap, true);
     for (let j = 1; j < 24; j++) expect(out[j]).toBeCloseTo(funnelFlare(profileHeight(j, 24, tip, H), air, cap) / 1000, 6);

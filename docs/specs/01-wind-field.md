@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v4.1) — v4.0–v4.1: Phase 15 (wind balance: inflow and updraft from one mass flow); v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
+Status: Approved (v4.2) — v4.2: the app's rope ending; v4.0–v4.1: Phase 15 (wind balance: inflow and updraft from one mass flow); v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -329,6 +329,8 @@ eddies' v′²) is left out.
   0.4)/1.1): it forms narrow, starts to broaden 0.4 of the way through the spin-up, behind the
   strength, and reaches R_max at 1.5·T_up, in the mature phase. (v3.1: it formed at 1.5·R_max
   and tightened, so a violent tornado came down as its widest wedge.)
+- *(v4.2)* **The app's own runs end as a rope** (`ropeEnding`): over the first 62% of T_rope the core narrows to 0.16·R_max, and the strength holds for 30% of it and then falls to 0. So the tornado is a thin rope while it still has
+  most of its wind, as real ones often are. Every other run (tests, benchmarks, validation storms, the frame test, the lab) keeps the ending above, so their results stay comparable.
 
 ### Gusts
 
@@ -468,6 +470,8 @@ All values live in `src/config/wind.ts`.
   returns to 0 at the end of rope-out. R_max is smaller at the end of rope-out than when mature.
   *(v3.2)* The core's radius is 0.35·R_max at t = 0, R_max·(0.35 + 0.65·W(t)) until rope-out
   (non-decreasing, R_max from 1.5·T_up), and continuous into rope-out.
+- **WIND-41** *(v4.2)*: With `ropeEnding`, before the rope-out the lifecycle is WIND-12's, exactly. In it the core narrows from its width then to 0.16·R_max by 62% of T_rope, while the peak speed is still over half of V_peak, and
+  stays there; the speed holds until 30% and falls to 0 at the end, both without a jump. Without the option nothing changes, bit for bit; only the app's own runs turn it on.
 - **WIND-13**: At r = R_max the storm-relative tangential speed peaks at z = z_p, where it equals
   S_peak · V_max (±1%), and approaches V_max aloft (within 1% at z = z_p + 5H_a).
 - **WIND-14**: Near the ground (z = 5 m), urban terrain gives lower horizontal speed than
@@ -678,9 +682,12 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 13. **The height of the strongest wind stays at 20 m (v4.0).** Kosiba & Wurman (2023) find the strongest winds within about 15 m of the ground, but those are
    momentary winds, as they and Nolan (2025) say: in the same simulations the mean wind peaks at 30–70 m, and the fastest 3-second gusts at 10 m are on
    average 10–25% above the mean wind aloft. The sim's winds are 3-second gusts, and its 10 m wind over open ground is 20% above V_max.
+14. **A rope ending in the app only (v4.2).** Asked for with the storm's new look: the dying tornado weakened and narrowed together, so its funnel drew up into the cloud while it was still wide. Angular momentum argues for the other order: a vortex
+   cut off from its inflow narrows first. The damage at the very end of a track changes a little: narrower, and strong for longer. As with the runs' ending (Spec 16 v1.21), the user wants such changes in their own runs only.
 
 ## Changelog
 
+- v4.2 (2026-12-30, asked for by the user with the new look): the app's own runs end as a rope (WIND-41, decision 14). No other run changes. **Cost:** none. Approved.
 - v4.1 (2026-12-28, Phase 15's validation; accepted by the user): two limits written down, the looser balance outside the core in LP storms (BL-144; decision 12, Simplifications) and
   the lookup's 5% near a small EF1's core (BL-148; Cost). Text only: no formula, criterion or code changed. Approved.
 - v4.0 (2026-12-28, Phase 15): inflow and updraft from one mass flow (WIND-34 to WIND-40; WIND-04, WIND-05, WIND-16 and WIND-25 restated; decisions 12 and 13).

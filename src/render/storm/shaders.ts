@@ -16,7 +16,7 @@ import { CHECK_GLSL } from "./checker";
 import { EDGE_GLSL } from "./cloudEdge";
 import { HISTORY_GLSL } from "./reproject";
 import { TUBE_LEVELS, TUBE_MAX } from "./subvortexTubes";
-import { RENDER } from "../../config/render";
+import { RENDER, STORM_LOOK } from "../../config/render";
 
 const GD = RENDER.groundDust;
 const GD_N = GD.radii * GD.bearings;
@@ -39,6 +39,7 @@ export const COMMON = /* glsl */ `
   uniform float uRainAnvil; // 1: the rain falls out of the anvil overhang through clear air (LP)
   uniform float uMesoV, uTorVm, uTorRk; // mesocyclone wind (m/s), tornado wind (m/s) and core radius (km)
   uniform vec3 uSun;
+  uniform sampler2D tLean; // the storm-relative ground wind over the drops' fall speed (km per km)
   // The storm's structure (reference spec "The structure"), storm frame km, from model.ts skeleton()
   uniform vec2 uUp, uTiltV, uShearV; // updraft base centre, its tilt per km of height, shear direction
   uniform vec3 uWallC;   // wall cloud centre and radius
@@ -93,6 +94,7 @@ export const COMMON = /* glsl */ `
   float mesoOmega(float r, float h) {
     float rm = r * 1000.0; // m
     float vm = uMesoV * (r < 1.5 ? r / 1.5 : 1.5 / r);
+    vm = max(vm, ${f1(STORM_LOOK.lowMeso.v)} * min(r / ${f1(STORM_LOOK.lowMeso.r0)}, 1.0) * min(${f1(STORM_LOOK.lowMeso.r1)} / r, 1.0) * smoothstep(3.5, 1.5, h) * clamp(uMesoV / 28.0, 0.0, 1.0)); // the wall cloud, at its middle, turns fastest (STORM-35)
     float rt = max(uTorRk, 0.02);
     float vt = uTorVm * (r < rt ? r / rt : rt / r);
     // only the mesocyclone (3-8 km across) turns; outside ~5 km the air follows the storm's
@@ -102,6 +104,15 @@ export const COMMON = /* glsl */ `
   // Flow noise: two copies of the coordinates carried round by the flow, each restarted every
   // FLOW_T seconds and crossfaded, so the texture moves with the wind but never winds up.
   const float FLOW_T = 60.0;
+  void flowFramesT(vec2 en, float h, float T, out vec2 e0, out vec2 e1, out float w0) {
+    float om = mesoOmega(length(en), h);
+    float off = -0.8 * length(en); // (each ring at its own moment, not the whole base together; by distance only: varying round the ring it slowed the turning to a crawl, or turned it back)
+    float ph0 = fract(uTime / T + off), ph1 = fract(uTime / T + off + 0.5);
+    float a0 = -om * (ph0 - 0.5) * T, a1 = -om * (ph1 - 0.5) * T;
+    e0 = mat2(cos(a0), sin(a0), -sin(a0), cos(a0)) * en;
+    e1 = mat2(cos(a1), sin(a1), -sin(a1), cos(a1)) * en + vec2(37.1, 11.7);
+    w0 = 1.0 - abs(2.0 * ph0 - 1.0);
+  }
   void flowFrames(vec2 en, float h, out vec2 e0, out vec2 e1, out float w0) {
     float om = mesoOmega(length(en), h);
     float ph0 = fract(uTime / FLOW_T), ph1 = fract(uTime / FLOW_T + 0.5);
@@ -116,11 +127,16 @@ export const COMMON = /* glsl */ `
   vec4 fblend4(vec4 a, vec4 b, float w) { return 0.5 + (mix(b, a, w) - 0.5) / sqrt(w * w + (1.0 - w) * (1.0 - w)); }
   // Striations: smooth bands curving round the mesocyclone, turning with it (the rotating
   // updraft base's laminar look). Noise stretched along the circulation, fine across it.
+  // where along the spiral arms a point lies (they cross the circles at ~20 deg, five of them), 0..1; uneven, broken by noise
+  float spiral(vec2 en, float h) {
+    float r = max(length(en), 0.15);
+    float th = atan(en.y, en.x) - uMesoAng * 0.9 + 2.6 * log(r);
+    float wn = texture(tNoise, vec3(cos(th) * 0.22, h * 0.25 + 0.17, sin(th) * 0.22)).g;
+    return 0.5 + 0.5 * smoothstep(0.08, 0.5, r) * sin(5.0 * th + 5.0 * (wn - 0.5)); // (none on the axis itself, where five arms would meet in a star)
+  }
   float striation(vec2 en, float h) {
     float r = length(en);
-    float th = atan(en.y, en.x) - uMesoAng * 0.5 * smoothstep(6.0, 2.0, r);
-    vec3 q = vec3(cos(th) * 1.1, r * 3.2 + h * 5.0, sin(th) * 1.1);
-    return 0.65 * texture(tNoise, q * 0.25).g + 0.35 * texture(tNoise, q * 0.55 + 7.3).g;
+    return mix(0.5, 0.18 + 0.64 * spiral(en, h), smoothstep(3.6, 1.4, r));
   }
 `;
 
@@ -159,7 +175,37 @@ export const bakeDensityFrag = /* glsl */ `
     {
       // The parcels' summed cover (each a smooth ellipsoid), roughened at its edges by the same
       // flow-carried billows as the analytic clouds, so the edges are cloud, not spheres.
-      vec2 cg = fine ? texture(tParcelF, vec3(vUv, uLayerV)).rg : texture(tParcel, vec3(vUv, uLayerV)).rg;
+      float lv = uLayerV;
+      if (!fine && h > 6.5 && h < 11.6) {
+        // the anvil's underside: pouches 1.5-3 km across hanging from it, and longer streaks along the wind
+        float dA0 = length(en - towerAxis(h));
+        float az = smoothstep(4.0, 9.0, dA0) * (1.0 - smoothstep(10.6, 11.6, h));
+        if (az > 0.0) {
+          vec2 sh = vec2(dot(en, uShearV), dot(en, vec2(-uShearV.y, uShearV.x)));
+          float pou = texture(tNoise, vec3(en.x / 9.0, 0.37, en.y / 9.0)).r;
+          float str = texture(tNoise, vec3(sh.x / 60.0, 0.71, sh.y / 14.0)).g;
+          float dh = az * ((pou - 0.45) * 1.7 + (str - 0.5) * 2.6);
+          lv = sqrt(clamp((h + dh) / HTOP, 0.0, 1.0));
+        }
+      }
+      if (h > uBaseH - 0.5 && h < uBaseH + 1.4) {
+        float rw = smoothstep(0.06, 0.35, precipAt(en)) * smoothstep(uBaseH + 1.4, uBaseH + 0.6, h);
+        if (rw > 0.0) {
+          float r1 = texture(tNoise, vec3(e0.x / 5.0, 0.13, e0.y / 5.0)).r, r2 = texture(tNoise, vec3(e0.x / 1.7, 0.83, e0.y / 1.7)).r;
+          float hh = h + rw * ((r1 - 0.42) * 1.0 + (r2 - 0.42) * 0.7);
+          lv = fine ? clamp(hh / F_SIZE.z, 0.0, 1.0) : sqrt(clamp(hh / HTOP, 0.0, 1.0));
+        }
+      }
+      if (fine && h > uBaseH - 0.95 && h < uBaseH + 0.5) {
+        float rb = length(en), wb = smoothstep(3.6, 1.8, rb) * smoothstep(0.12, 0.5, rb) * clamp(uMesoV / 18.0, 0.0, 1.0);
+        if (wb > 0.0) {
+          vec2 b0, b1; float bw;
+          flowFramesT(en, h, 36.0, b0, b1, bw);
+          float cl = fblend(texture(tNoise, vec3(b0.x, 0.6, b0.y) / 2.2).r, texture(tNoise, vec3(b1.x, 0.6, b1.y) / 2.2).r, bw); // lumps ~500 m across, going round with the wind
+          lv = clamp(lv + wb * ((spiral(en, h) - 0.5) * 0.16 + (smoothstep(0.3, 0.7, cl) - 0.5) * 0.24) / F_SIZE.z, 0.0, 1.0);
+        }
+      }
+      vec2 cg = fine ? texture(tParcelF, vec3(vUv, lv)).rg : texture(tParcel, vec3(vUv, lv)).rg;
       float c = cg.r;
       // Clear air: under 0.05 of parcel cover the roughening below can add at most 0.037 (four
       // variance-preserved noises, each within ±0.71, times edge(0.05) = 0.028), so f stays under
@@ -175,7 +221,7 @@ export const bakeDensityFrag = /* glsl */ `
       float f = c + ((bil - 0.5) * 0.55 + (big - 0.5) * 0.3 + (lob - 0.5) * 0.6 * (1.0 - lam)) * edge * (1.0 - 0.75 * lam);
       // the fine grid resolves 100-300 m detail: put it in the density itself (lit by the bake), so
       // close views have crisp lumps instead of soft balloons
-      if (fine) f += (fblend(texture(tNoise, q0 / 0.35).r, texture(tNoise, q1 / 0.35).r, w0) - 0.5) * 0.4 * edge * (1.0 - lam);
+      if (fine) f += (fblend(texture(tNoise, q0 / 0.35).r, texture(tNoise, q1 / 0.35).r, w0) - 0.5) * (0.4 + 0.7 * smoothstep(uBaseH - 0.55, uBaseH - 0.75, h)) * edge * (1.0 - lam);
       // (the coarse grid's 500 m voxels: a gentler ramp, so the cloud fades in over a voxel or two.
       // The steep one made each voxel nearly all or nothing, and from afar the towers showed the
       // voxels as blocks, the ray steps aliasing on their hard faces as diagonal hatching)
@@ -184,6 +230,12 @@ export const bakeDensityFrag = /* glsl */ `
       // poked their rounded caps above it), except the overshooting top over the updraft
       float ot = 1.0 - smoothstep(2.5, 4.0, length(en - towerAxis(h)));
       cloud *= mix(1.0 - smoothstep(uTop - 0.05, uTop + 0.15, h), 1.0, ot);
+      if (!fine && h > 6.5) { // the anvil thins to a veil downwind, its thin edges first (its far end was a glassy sheet with a bright rim)
+        float farA = smoothstep(20.0, 62.0, dot(en - towerAxis(h), uShearV));
+        cloud *= mix(1.0, 0.5 * smoothstep(0.3, 1.7, c), farA);
+        // away from the tower its sides fray out over kilometres too (cut off sharply they shone as a scalloped rim)
+        cloud *= mix(1.0, 0.75 * smoothstep(0.2, 2.4, c), smoothstep(6.0, 16.0, length(en - towerAxis(h))) * (1.0 - farA));
+      }
       // Striations: on a rotating updraft's lower part, smooth bands spiralling round it (the
       // mesocyclone's laminar inflow wrapping in), ~0.7 km apart, turning with the rotation
       {
@@ -195,8 +247,8 @@ export const bakeDensityFrag = /* glsl */ `
         if (zone > 0.0) {
           // grooves in the updraft's own surface: nearly level rings stacked like plates (a small
           // pitch), multiplying its density, not separate see-through sheets
-          float th = atan(dA.y, dA.x) - uMesoAng * 0.3;
-          float band = 0.5 + 0.5 * sin(6.2832 * (h - uBaseH) / 0.7 + th * 0.15);
+          float th = atan(dA.y, dA.x) - uMesoAng * 0.5;
+          float band = 0.5 + 0.5 * sin(6.2832 * (h - uBaseH) / 0.7 + th * -4.0);
           cloud *= 1.0 - 0.4 * zone * (1.0 - band);
           lam = max(lam, 0.3 * zone);
         }
@@ -241,15 +293,24 @@ export const bakeDensityFrag = /* glsl */ `
       q2 += (vec2(texture(tNoise, vec3(en.x / 3.0, 0.21 + h / 2.5, en.y / 3.0)).g, texture(tNoise, vec3(en.x / 3.0, 0.67 + h / 2.5, en.y / 3.0)).g) - 0.5) * 3.0;
       q2 += (vec2(texture(tNoise, vec3(en.x / 1.1, 0.43 + h / 0.9, en.y / 1.1)).r, texture(tNoise, vec3(en.x / 1.1, 0.89 + h / 0.9, en.y / 1.1)).r) - 0.5) * 1.2;
       float P = precipAt(q2);
+      float hT = h;
+      {
+        // shafts 1-2 km across that hang from the cloud and lean with the wind, on top of the echo
+        float a1 = texture(tNoise, vec3(q2.x / 6.5, 0.15 + h / 40.0, q2.y / 6.5)).g;
+        float a2 = texture(tNoise, vec3(q2.x / 2.6, 0.55 + h / 26.0, q2.y / 2.6)).g;
+        float shaft = smoothstep(0.34, 0.66, 0.55 * a1 + 0.45 * a2);
+        P *= mix(0.5, 1.25, shaft);
+        // the top of the rain follows the cloud's own lumps instead of one height
+        hT = h + (big - 0.5) * 0.9 + (a2 - 0.5) * 0.8;
+      }
       // the rain reaches up into the cloud it falls from (wherever there is cloud just above), so
       // no sliver of clear air shows between the cloud's softened underside and the rain's top;
       // in clear air it still stops at the base
       float cAb = texture(tParcel, toUVW(vec3(en.x, h + 0.4, -en.y))).r;
-      float fadeTop = max(1.0 - smoothstep(uBaseH + 0.05, uBaseH + 0.3, h), smoothstep(0.1, 0.4, cAb) * (1.0 - smoothstep(uBaseH + 0.5, uBaseH + 1.0, h)));
+      float fadeTop = max(1.0 - smoothstep(uBaseH - 0.2, uBaseH + 0.45, hT), smoothstep(0.1, 0.4, cAb) * (1.0 - smoothstep(uBaseH + 0.5, uBaseH + 1.0, h)));
       fadeTop = max(fadeTop, uRainAnvil);
       rain = rainSigma(P) * uRainGround * fadeTop;
       // under the clear slot the RFD's descending air carries only a light curtain
-      { vec2 su = (q2 - PGRID.xy) / PGRID.zw; if (all(greaterThan(su, vec2(0.0))) && all(lessThan(su, vec2(1.0)))) rain *= 1.0 - 0.8 * smoothstep(0.1, 0.5, texture(tPrecip, su).g); }
     }
     if (h > uBaseH - 0.1 && h < 8.0 + 3.0 * uRainAnvil) {
       float rear = smoothstep(3.8, 2.2, length(en)) * smoothstep(1.2, -0.5, en.y - 0.3 * en.x);
@@ -261,6 +322,18 @@ export const bakeDensityFrag = /* glsl */ `
       // shafts reach up toward the anvil base, thinning with height)
       aloft *= mix(smoothstep(0.05, 0.4, cloud), 1.0, uRainAnvil);
       rain = max(rain, aloft * (0.6 + 0.8 * big));
+    }
+    float dw = h > uBaseH + 0.8 && h < uTop - 1.6 ? dot(en - towerAxis(h), uShearV) : 0.0;
+    if (dw > 1.5 && uRainGround > 0.0) {
+      // under the anvil, snow and rain falling out of it over the heavy echo: a soft grey body joining
+      // the forward flank's cloud to the anvil. Its sides ragged and leaning, so it is no curtain on a rail.
+      vec2 qv = en - uTiltV * (h - uBaseH) * 0.35;
+      qv += (vec2(texture(tNoise, vec3(en.x / 7.0, h / 9.0, en.y / 7.0)).g, texture(tNoise, vec3(en.x / 7.0 + 0.4, h / 9.0, en.y / 7.0)).g) - 0.5) * 6.0;
+      float Pv = precipAt(qv);
+      float v = (0.35 * smoothstep(0.08, 0.35, Pv) + 0.65 * smoothstep(0.3, 0.95, Pv)) * smoothstep(uBaseH + 0.8, uBaseH + 2.6, h) * (1.0 - smoothstep(uTop - 2.6, uTop - 1.6, h)) * notRear(en);
+      v *= smoothstep(1.5, 5.0, dw); // downwind of the tower, not in front of it
+      float st = texture(tNoise, vec3(qv.x / 5.0, h / 30.0, qv.y / 5.0)).g;
+      rain = max(rain, uRainGround * 1.1 * v * (0.65 + 0.7 * st));
     }
     gl_FragColor = vec4(cloud, rain, lam * step(0.001, cloud), 1.0);
   }
@@ -301,7 +374,27 @@ export const bakeLightFrag = /* glsl */ `
       // march left cells near the fine box's top 'sunlit' under the tower and drew a bright window
     }
     // (g: skylight has its own grid, bakeSkyFrag; 1 here, read by the ground's shading)
-    gl_FragColor = vec4(exp(-tau), 1.0, 0.0, 1.0);
+    float sideL = 0.35;
+    if (h < uBaseH + 3.4) { // (above, nothing reads it)
+      sideL = 0.0;
+      // three ways, level: toward the sun's side of the horizon and 60 degrees either side of it
+      vec2 az = normalize(uSun.xz);
+      for (int k = 0; k < 3; k++) {
+        float a = (float(k) - 1.0) * 1.05, ca = cos(a), sa = sin(a);
+        vec3 dir = normalize(vec3(az.x * ca - az.y * sa, -0.04, az.x * sa + az.y * ca));
+        float ts = 0.0, st = 0.16;
+        vec3 q = p + dir * st * (jit - 0.5);
+        for (int i = 0; i < 4; i++) {
+          q += dir * st;
+          if (q.y < 0.0) break;
+          vec2 d = sampleDens(q);
+          ts += (d.r * 20.0 + d.g) * st;
+          st *= 2.4;
+        }
+        sideL += (k == 1 ? 0.5 : 0.25) * exp(-ts * 0.22);
+      }
+    }
+    gl_FragColor = vec4(exp(-tau), sideL, 0.0, 1.0);
   }
 `;
 
@@ -419,6 +512,9 @@ const TOR_FUNCS = /* glsl */ `
     int c = j - 4 * (j / 4);
     return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
   }
+  // the forming funnel. x: how far the height where air condenses differs between parcels (km; 125 m per deg C
+  // of dew-point spread), y: how unsettled the vortex is (0..1), zw: how far its top leans from its foot (e, n; km)
+  uniform vec4 uForm;
   uniform float uSpin;  // rad, how far the funnel has turned (Spec 06 REND-70)
   uniform float uFunMode; // 1: radius profile from the sim's condensation physics (uFunR)
   uniform float uFunR[24]; // km, at heights z0 + (z1 − z0)·(i / 23)² (REND-29)
@@ -431,12 +527,15 @@ const TOR_FUNCS = /* glsl */ `
     a += uTorA.w * vec2(0.7 * sin(y * 3.14159), -0.22 * sin(y * 6.283 + uTime * 0.05));
     float r = uTorB.x;
     a += vec2(sin(y * 9.0 + uTime * 0.3), -cos(y * 7.0 + uTime * 0.25)) * r * 0.12;
+    a += uForm.zw * smoothstep(0.08, 0.75, y) + uForm.y * 0.05 * smoothstep(0.06, 0.45, y) * vec2(sin(y * 12.0 - uTime * 0.22), cos(y * 9.0 - uTime * 0.17)); // leaning into the wall cloud, and kinked while it forms
     return a;
   }
+  // the funnel opens like a trumpet over its last 300 m and on up to the storm's base (stormLayer.ts, funWide)
+  float funWide(float h) { float u = clamp((h - uFunZ.y + 0.3) / max(uTorA.z - uFunZ.y + 0.3, 0.3), 0.0, 1.0); return 1.0 + u * u; }
   float torRadius(float h) { // h: height (km)
     if (uFunMode > 0.5) {
       if (h < uFunZ.x || h > max(uFunZ.y, uFunZ.z)) return 0.0;
-      if (h >= uFunZ.y) return uFunR[23]; // into the wall cloud at its reach (REND-28)
+      if (h >= uFunZ.y) return uFunR[23] * funWide(h) / funWide(uFunZ.y); // into the wall cloud at its reach (REND-28)
       float fy = profIdx(h);
       int i = int(min(floor(fy), 22.0));
       return mix(uFunR[i], uFunR[i + 1], fy - float(i));
@@ -462,22 +561,30 @@ const TOR_FUNCS = /* glsl */ `
     vec3 qc = vec3(relr.x, h - uTime * 0.02, relr.y);
     float bil = texture(tNoise, qc * 1.8).r;   // ~140 m billows (the dust's)
     float nd = texture(tNoise, qc * 6.0).b;    // ~40 m wisps
-    float ang = atan(relr.y, relr.x) + y * 4.0;
+    float ang = atan(relr.y, relr.x) + y * -4.0; // leaning up to the right, as air rising in a counter-clockwise turn does
     float n = texture(tNoise, vec3(cos(ang) * 0.3, h * 2.0 - uTime * 0.01, sin(ang) * 0.3)).g; // faint helical banding
-    float r = max(torRadius(h), 1e-4);
+    // the air it draws in is patchy while it forms, some of it drier: each patch condenses at its own height
+    float pat = (n - 0.5) * 1.6 + (bil - 0.5) * 1.8 + (nd - 0.5) * 0.7;
+    float r = max(torRadius(h + uForm.x * (pat + 1.5 * uForm.y * exp(-h * h / 0.012))), 1e-4);
     // A condensation funnel is a smooth, sharp-edged surface (the pressure isosurface), marked by
     // spiral bands winding up it, not a cumulus (Spec 06 v1.26): full inside 0.85 of its radius,
     // none outside it, the outline roughened by the fine wisps by at most 3 %. (Billow erosion and
     // billow-by-billow relief made it lumpy cauliflower cloud.)
     float edgeR = 1.0 + (nd - 0.5) * 0.06;
-    float cond = 1.0 - smoothstep(${f1(1 - RENDER.funnelEdge)}, 1.0, d / (r * edgeR)); // (funnelCover)
+    // torn where it turns into the wall cloud, not a clean rim
+    float upK = smoothstep(uFunZ.y - 0.35, uFunZ.y + 0.05, h);
+    edgeR += (1.0 - upK) * ((n - 0.5) * 0.42 + (bil - 0.5) * 0.12); // its sides bulge and pinch, turning with it (a lathe-turned column otherwise)
+    edgeR += upK * ((bil - 0.5) * 0.6 + (n - 0.5) * 0.8 - (nd - 0.5) * 0.05);
+    float soft = uForm.y;
+    float cond = 1.0 - smoothstep(${f1(1 - RENDER.funnelEdge)} - 0.5 * max(soft, 0.8 * upK), 1.0, d / (r * edgeR)); // (funnelCover)
+    if (soft > 0.0) cond *= mix(1.0, smoothstep(0.28, 0.6, 0.5 * bil + 0.3 * n + 0.2 * nd + 0.3 * smoothstep(uFunZ.x, uFunZ.y, h)), soft); // thin and torn toward the tip
     // relief: the spiral bands, gently lit and shadowed
-    float relief = clamp(0.95 + (n - 0.5) * 0.5, 0.75, 1.15);
+    float relief = clamp(0.88 + (n - 0.5) * 1.25 + (bil - 0.5) * 0.45, 0.45, 1.2); // (deeper: a tube as wide as this is ribbed and streaked)
     float edge = 1.0 - uTorB.z; // descending tip, ragged
     float tipF = smoothstep(edge, edge + 0.04, y + (nd - 0.5) * 0.08);
     cond *= tipF;
     // REND-28: it ends in the wall cloud, fading out over the metres above its base
-    if (uFunZ.z > uFunZ.y + 1e-4) cond *= 1.0 - smoothstep(uFunZ.y, uFunZ.z, h);
+    cond *= 1.0 - smoothstep(top - 0.04, top + 0.04, h); // it runs on up inside the wall cloud, solid, to the base
 
     // Debris cloud: dirt and debris lofted by the corner flow. Below the condensation tip the core
     // fills with it: a column the width of the core (a skirt at the ground) that merges into the
@@ -501,6 +608,7 @@ const TOR_FUNCS = /* glsl */ `
       // vertical streaks: debris carried up the spiralling flow
       float streak = texture(tNoise, vec3(cos(ang) * 0.5, h * 0.8 - uTime * 0.05, sin(ang) * 0.5)).g;
       float eroD = (1.0 - bilD) * 0.6 + (1.0 - fineN) * 0.25 + (streak - 0.5) * 0.2;
+      eroD += 0.55 * uForm.y * (0.75 - texture(tNoise, vec3(cos(ang) * 1.1, h * 2.2 - uTime * 0.05, sin(ang) * 1.1)).b); // a young whirl is torn streaks, not a cone
       float colm = smoothstep(0.05, 0.4, shapeD + 0.15 - eroD * 0.8) * (1.0 - smoothstep(0.6, 1.1, hl + (bilD - 0.5) * 0.4));
       dust = uTorC.z * colm * mix(1.0, 0.55, smoothstep(0.0, 1.0, hl));
       // inflow streamers: spiral arms of dust converging on the core along the ground
@@ -523,6 +631,10 @@ const TOR_FUNCS = /* glsl */ `
         float bl = texture(tNoise, vec3(relr.x, h - uTime * 0.03, relr.y) * 3.0).r;
         float topG = uGDustK.y * (0.3 + 1.4 * g) * (0.55 + 0.9 * bl);
         float brk = smoothstep(0.25, 0.75, 0.25 + 0.6 * bl + 0.3 * g);
+        // plumes torn up to different heights and drawn out along the wind, not one smooth mound
+        float pl = 0.45 * n + 0.55 * bil; // (from the noise already read for the funnel)
+        topG *= 0.3 + 1.5 * smoothstep(0.3, 0.72, pl);
+        brk *= smoothstep(0.22, 0.62, 0.55 * pl + 0.45 * nd);
         dust = max(dust, ${f1(RENDER.groundDust.share)} * g * brk * (1.0 - smoothstep(0.15 * topG, topG, h)));
       }
     }
@@ -554,7 +666,16 @@ const TOR_FUNCS = /* glsl */ `
           float ink = clamp((r - (length(ck) - rk)) / (2.0 * rk), 0.0, 1.0);
           float wk = rk + (max(r, rk) - rk) * ink;
           float ek = rk + (edgeR - 1.0) * wk;
+          float tubeN = 0.5;
+          if (ink < 0.98 && dk < rk * 1.35 && dk > rk * 0.6) { // (only near its surface: that is all one sees)
+            // ribbed and torn as the funnel is, turning about its own axis (smooth, they looked like plaited dough)
+            vec2 rt = relT - ck; float at = atan(rt.y, rt.x) - h * 9.0 - uSpin * 2.0;
+            tubeN = texture(tNoise, vec3(cos(at) * 0.34, h * 3.2 - uTime * 0.012 + float(k) * 0.37, sin(at) * 0.34)).g;
+            ek *= 1.0 + (1.0 - ink) * ((tubeN - 0.5) * 0.5 + (nd - 0.5) * 0.22);
+          }
+          float before = cond;
           cond = max(cond, (1.0 - smoothstep(ek - ${f1(RENDER.funnelEdge)} * wk * edgeR, ek, dk)) * tipF);
+          relief = mix(relief, clamp(0.82 + (tubeN - 0.5) * 1.9 + (nd - 0.5) * 0.5, 0.35, 1.2), (1.0 - ink) * smoothstep(0.0, 0.3, cond - before));
         }
         if (sk.z > 0.0 && h < sk.w * 1.4) {
           float hw = h / max(sk.w, 1e-3);
@@ -650,7 +771,7 @@ export const volumeFrag = /* glsl */ `
   vec2 torHit(vec3 ro, vec3 rd) {
     if (uTorB.w < 0.5) return vec2(1e9, -1e9);
     vec2 c2 = mix(uTorA.xy, vec2(0.0), 0.5);
-    float R = max(uTorB.y, uTorC.x * 3.3) + 0.5 * length(uTorA.xy) + 0.75 * uTorA.w + 0.08;
+    float R = max(uTorB.y, uTorC.x * 3.3) + 0.5 * length(uTorA.xy) + 0.75 * uTorA.w + 0.08 + length(uForm.zw) + 0.05 * uForm.y;
     vec2 o = vec2(ro.x, -ro.z) - c2, dd = vec2(rd.x, -rd.z);
     float a = dot(dd, dd), b = dot(o, dd), cc = dot(o, o) - R * R;
     float disc = b * b - a * cc;
@@ -719,21 +840,24 @@ export const volumeFrag = /* glsl */ `
       float phase = mix(hg2, hg1, 0.6) / 12.566 * 5.0;
       if (uDbgV.w > 1.5) phase = 5.0 / 12.566; // debug: isotropic (no silver lining)
       vec3 sunCol = vec3(1.0, 0.9, 0.78) * 3.2;
+      float phaseM = min(mix(hg2, hg1, 0.42) / 12.566 * 3.3, 1.25);
       vec2 th = torHit(ro, rd);
       float dt = clamp(0.008 * t, 0.03, 0.5);
       t += dt * jitter;
       float lastSig = 0.0, stepSig = 0.0;
       float skip = 0.0; // the last step's length, if it went through clear air (STORM-33)
       vec3 lastL = vec3(0.0);
+      vec2 leanAt = vec2(0.0); float leanT = -1e6; // the wind's lean, read every 2 km along the ray (it varies over 40 km)
       for (int i = 0; i < 320; i++) {
-        if (t > tEnd || T < 0.01) break;
+        if (t > tEnd || T < 0.02) break;
+        float deep = 2.2 - 1.2 * T; // (longer steps the less there is left to see, STORM-33)
         float budget = 1.0 + 3.0 * smoothstep(240.0, 320.0, float(i)); // stretch steps as the budget runs out
         vec3 p = ro + rd * t;
         bool inTor = t >= th.x && t <= th.y;
         dt = clamp(0.008 * t, 0.03, 0.5) * uDbgV.x;
         // in dense cloud and rain, keep each step's optical depth under ~0.6: long steps through the
         // rain-laden body showed their boundaries as faint arcs (horizontal stripes on its sides)
-        if (stepSig > 0.0 && uDbgV.w < 0.5) dt = min(dt, max(0.6 / stepSig, 0.02));
+        if (stepSig > 0.0 && uDbgV.w < 0.5) dt = min(dt, max(0.6 * deep / stepSig, 0.02));
         // fine steps near the tornado: about a pixel's footprint, never coarser than r0/3
         if (inTor) {
           // distance-based stepping: fine only close to the funnel or dust surface
@@ -741,10 +865,11 @@ export const volumeFrag = /* glsl */ `
           // one minimum step and distances that change smoothly with height: any step-size rule
           // that switches at a fixed height draws a horizontal line through the tornado
           float fineMin = clamp(max(t * 0.0012, cell * 0.8), 0.004, 0.05);
+          fineMin *= 1.0 + 2.5 * smoothstep(uFunZ.y + 0.02, uFunZ.y + 0.2, p.y); // (up inside the wall cloud its edge can't be seen)
           float yy = clamp(p.y / uTorA.z, 0.0, 1.0);
           vec2 en = vec2(p.x, -p.z);
           float dAx = length(en - torAxis(yy));
-          float ds = dAx - torRadius(p.y) * 1.4 - 0.02;
+          float ds = dAx - torRadius(p.y + uForm.x) * 1.4 - 0.02;
           if (uTorC.z > 0.0) {
             // distance to the debris cloud: wide skirt low down, narrower above, nothing above its top
             float rD = uTorC.x * mix(3.3, 2.0, smoothstep(0.03, 0.15, p.y));
@@ -766,10 +891,10 @@ export const volumeFrag = /* glsl */ `
           wF *= 1.0 - smoothstep(uBaseH + 1.2, uBaseH + 2.0, p.y);
         }
         bool fine = wF > 0.5;
-        vec2 d;
-        if (wF >= 0.999) d = texture(tDensF, fu).rg; // wall cloud etc. are baked in here
+        vec2 d; float dLam; // (cloud and rain; how laminar)
+        if (wF >= 0.999) { vec3 dv = texture(tDensF, fu).rgb; d = dv.rg; dLam = dv.b; } // wall cloud etc. are baked in here
         else {
-          d = texture(tDens, uvw).rg;
+          vec3 dv = texture(tDens, uvw).rgb; d = dv.rg; dLam = dv.b;
           if (wF > 0.0) d = mix(vec2(max(d.r, 0.0), d.g), texture(tDensF, fu).rg, wF);
         }
         float cloud = max(d.r, 0.0);
@@ -806,17 +931,22 @@ export const volumeFrag = /* glsl */ `
           continue;
         }
         skip = 0.0;
-        float mott = 1.0;
+        // rain alone, clear of the ground, is smooth over a kilometre: longer steps, each a different length
+        bool rainOnly = cloud < 0.002 && fd.x + fd.y < 0.0005, wet = rainOnly && !inTor;
+        vec2 fe0 = vec2(0.0), fe1 = vec2(0.0); float few = -1.0; // the flow's two frames here, once worked out
+        if (wet) dt = min(dt * (p.y > uBaseH + 0.6 ? 2.6 : 1.7), 0.7) * (0.7 + 0.6 * fract(jitter + float(i) * 0.6180339));
+        float mott = 1.0, lump = 0.5, nearW = 0.0;
+        vec4 fine4 = vec4(0.5);
         if (cloud > 0.0) {
           float cov0 = cloud;
           vec2 e0, e1; float w0;
-          flowFrames(vec2(p.x, -p.z), p.y, e0, e1, w0);
+          flowFramesT(vec2(p.x, -p.z), p.y, 44.0, e0, e1, w0); fe0 = e0; fe1 = e1; few = w0;
           vec3 q0 = vec3(e0.x, p.y - uTime * 0.004, e0.y), q1 = vec3(e1.x, p.y - uTime * 0.004, e1.y);
           // Billowy erosion on the convective towers; smooth, fibrous edges on the anvil.
           float aloft = smoothstep(8.8, 10.0, p.y) * smoothstep(3.0, 6.0, length(vec2(p.x, -p.z) - towerAxis(p.y)));
           // parcel mode: the laminar cloud (base, beaver tail, rain cloud, anvil) gets the anvil's
           // smooth, fibrous texture, not the towers' billows
-          aloft = max(aloft, (wF >= 0.999 ? texture(tDensF, fu).b : texture(tDens, uvw).b));
+          aloft = max(aloft, dLam);
           // decay: the whole storm glaciates, its crisp cauliflower turning soft and fibrous
           aloft = max(aloft, 0.75 * uDecay * smoothstep(uBaseH + 0.8, uBaseH + 2.0, p.y));
           // the precipitation-laden body over the core is glaciated, sinking cloud: soft and fibrous
@@ -841,11 +971,33 @@ export const volumeFrag = /* glsl */ `
           float sc = mix(mix(1.5, 4.0, aloft), 3.2, soft);
           vec4 nz = fblend4(texture(tNoise, q0 / sc), texture(tNoise, q1 / sc), w0);
           float det = mix(nz.b, nz.g, aloft);
+          {
+            // both billow channels of the read already made: lumps on lumps
+            det = mix(0.55 * nz.r + 0.45 * nz.b, nz.g, 0.75 * aloft);
+            nearW = T > 0.25 ? 1.0 - smoothstep(4.5, 8.5, t) : 0.0; // (nothing to see behind what already hides it)
+            if (nearW > 0.0) {
+              vec2 n0, n1; float nw;
+              n0 = e0; n1 = e1; nw = w0;
+              vec3 s0 = vec3(n0.x, p.y - uTime * 0.004, n0.y), s1 = vec3(n1.x, p.y - uTime * 0.004, n1.y);
+              vec4 fz = nw > 0.5 ? texture(tNoise, s0 / 0.42) : texture(tNoise, s1 / 0.42);
+              vec4 fy = nw > 0.5 ? texture(tNoise, s1 / 0.42) : texture(tNoise, s0 / 0.42);
+              fine4 = fblend4(nw > 0.5 ? fz : fy, nw > 0.5 ? fy : fz, nw);
+              det = mix(det, 0.5 * det + 0.5 * (0.6 * fine4.r + 0.4 * fine4.b), nearW * (1.0 - 0.45 * aloft));
+            }
+            // (far off the lumps are smaller than a pixel: drawn, they made the towers woolly)
+            float farK = smoothstep(14.0, 34.0, t);
+            det = mix(det, mix(0.5 * nz.r + 0.5 * nz.g, nz.g, aloft), farK);
+            // (from ~6 km on only the broad lumps shade: fine ones, seen at a slant on a curved side, drew hairlines)
+            float midK = smoothstep(4.0, 9.0, t);
+            det = mix(det, mix(nz.r, nz.g, aloft), 0.2 * midK);
+            lump = mix(det, 0.52, midK);
+          }
           // erode mostly at the edges (low coarse coverage), keep cores solid
           float ero = (1.0 - det) * mix(0.6, 0.4, aloft) * mix(1.0, 0.55, soft) * (1.0 - 0.7 * smoothstep(0.5, 1.0, cloud));
           // parcel mode: the fine erosion was a speckle all over the towers; the lobes come from the bake
           // (only where the cloud is thin: eroding solid faces pitted them with dark holes)
-          ero *= 0.55 * (1.0 - smoothstep(0.3, 0.85, cov0));
+          ero *= 1.25 * (1.0 - smoothstep(0.3, 0.95, cov0));
+          ero *= 1.0 - 0.25 * smoothstep(uBaseH, uBaseH - 0.35, p.y);
           if (uDbgV.z > 0.5) ero = 0.0;
           cloud = clamp((cloud - ero) / (1.0 - ero), 0.0, 1.0);
         }
@@ -861,17 +1013,20 @@ export const volumeFrag = /* glsl */ `
         // Parcel mode: over the base, the wall cloud AND the lower updraft (to ~3 km above the base),
         // fading out gradually with height. Cut off at 0.4 km above the base it drew a hard-edged
         // textured band, smooth cloud right above it.
-        float mottW = smoothstep(9.0, 4.0, length(vec2(p.x, -p.z))) * (1.0 - smoothstep(6.0, 14.0, t))
+        float mottW = smoothstep(9.0, 4.0, length(vec2(p.x, -p.z))) * (1.0 - smoothstep(6.0, 10.5, t))
             * (1.0 - smoothstep(uBaseH + 0.8, uBaseH + 3.0 + 3.0 * smoothstep(0.5, 1.0, uStriation), p.y));
+        if (T < 0.2 && fd.x < 0.0005) mottW = 0.0;
         if (mottW > 0.0 && (cloud > 0.0 || fd.x > 0.0)) {
           vec2 m0, m1; float mw;
-          flowFrames(vec2(p.x, -p.z), p.y, m0, m1, mw);
+          if (few >= 0.0) { m0 = fe0; m1 = fe1; mw = few; } else flowFramesT(vec2(p.x, -p.z), p.y, 44.0, m0, m1, mw);
           vec3 r0 = vec3(m0.x, p.y - uTime * 0.004, m0.y), r1 = vec3(m1.x, p.y - uTime * 0.004, m1.y);
-          float mn = fblend(texture(tNoise, r0 / 0.6).g, texture(tNoise, r1 / 0.6).g, mw);
+          float mn = nearW > 0.5 ? fine4.g : fblend(texture(tNoise, r0 / 0.6).g, texture(tNoise, r1 / 0.6).g, mw);
           float mr = fblend(texture(tNoise, r0 / 1.6).r, texture(tNoise, r1 / 1.6).r, mw);
           mott = mix(0.3, 1.6, smoothstep(0.3, 0.7, 0.6 * mn + 0.4 * mr));
           // smooth striations curving round the mesocyclone (the rotating base's laminar bands)
           float st = striation(vec2(p.x, -p.z), p.y);
+          // broken along their length into clumps the wind carries round (even bands turn unseen)
+          st = mix(st, 1.15 * smoothstep(0.32, 0.66, mr) - 0.08, 0.6 * smoothstep(3.4, 1.8, length(vec2(p.x, -p.z))));
           mott *= mix(0.6, 1.35, smoothstep(0.3, 0.7, st));
           // the funnel's own relief carries most of its texture: keep the mottling gentler there
           mott = mix(mott, mix(1.0, mott, 0.5), smoothstep(0.0, 0.4, fd.x));
@@ -881,13 +1036,16 @@ export const volumeFrag = /* glsl */ `
         }
         if (rain > 0.0) {
           vec2 en = vec2(p.x, -p.z);
-          vec2 q = en - vec2(0.18, 0.08) * p.y; // shafts slant with the low-level wind, like the curtains
+          // shafts slant with the storm's own wind (STORM-36)
+          if (t - leanT > 2.0) { leanAt = texture(tLean, en / ${f1(STORM_LOOK.leanMap.size)} + 0.5).rg; leanT = t; }
+          vec2 q = en + leanAt * p.y * (1.0 - 0.3 * min(p.y, 1.4));
           // Shafts and streaks in one lookup: curtains ~1.2 km across and ~3 km tall that fall at about
           // the drops' speed (8 m/s) and drift sideways with the low-level wind, so the rain is seen
           // coming down. (The 2.5 x 9 km shafts before were too smooth vertically for their fall to
           // show; an extra streak layer on top cost 12-26 % of the frame rate looking into rain.)
           vec2 qs = q - vec2(0.003, 0.0015) * uTime;
-          rain *= 0.35 + 1.3 * texture(tNoise, vec3(qs.x / 1.2, (p.y + uTime * 0.008) / 3.0, qs.y / 1.2)).g;
+          vec4 rn = texture(tNoise, vec3(qs.x / 1.2, (p.y + uTime * 0.008) / 7.0, qs.y / 1.2));
+          rain *= mix(0.12 + 1.75 * smoothstep(0.33, 0.67, 0.7 * rn.g + 0.3 * rn.b), 1.0, 0.65 * smoothstep(12.0, 30.0, t)); // (far off, streaks finer than the picture can hold)
         }
         // the funnel is cloud too: denser, but lit and coloured the same way
         float cloudSig = max(cloud * SIG_C, fd.x * SIG_F);
@@ -897,17 +1055,28 @@ export const volumeFrag = /* glsl */ `
           vec2 lt = wF >= 0.999 ? texture(tLightF, fu).rg
                   : (wF > 0.0 ? mix(texture(tLight, uvw).rg, texture(tLightF, fu).rg, wF) : texture(tLight, uvw).rg);
           float skyRaw;
+          if (rainOnly || (T < 0.3 && fd.x + fd.y < 0.0005)) skyRaw = texture(tSky, toUVW(p + vec3(0.0, 0.6, 0.0))).r; // (no cloud here to shade itself)
+          else
           // Parcel mode: the first ~450 m toward the sun (and 250 m up for the skylight) measured here,
           // the baked grid only beyond. Read at the sample itself, a sunlit wall fell at a different
           // depth in each 500 m light voxel (1 km for the skylight), so interpolating between a lit
           // voxel outside the cloud and a dark one inside striped the towers in vertical bands, and
           // blocky patches, one voxel wide, all over them from afar.
           {
+            if (fd.x > 0.0005) {
+              // light spreads inside cloud, so the storm's shadow ends on the funnel over ~250 m, broken by its
+              // ribs, not along a level line
+              vec3 pq = p + uSun * 0.1 + vec3(0.0, 0.12 * (torTex - 0.95), 0.0);
+              float a = 0.0;
+              for (int k = -1; k < 2; k++) a += texture(tLightF, toUVWFine(pq + vec3(0.0, 0.13 * float(k), 0.0))).r;
+              lt.r = a / 3.0;
+            } else {
             float n1 = sampleDens(p + uSun * 0.12).r, n2 = sampleDens(p + uSun * 0.32).r;
             vec3 pf = p + uSun * 0.45;
             vec3 ff = toUVWFine(pf);
             float ltFar = (uUseFine > 0.5 && inFine(ff)) ? texture(tLightF, ff).r : texture(tLight, toUVW(pf)).r;
             lt.r = exp(-(n1 * 0.22 + n2 * 0.23) * 20.0) * ltFar;
+            }
             float nu = sampleDens(p + vec3(0.0, 0.25, 0.0)).r;
             skyRaw = texture(tSky, toUVW(p + vec3(0.0, 0.6, 0.0))).r * exp(-nu * 20.0 * 0.4 * 0.18);
           }
@@ -921,6 +1090,13 @@ export const volumeFrag = /* glsl */ `
             // with the vortex (what makes it read as cloud rather than a smooth shell)
             sunT *= tl.r * torTex;
             ambT *= tl.g * mix(0.55, 1.25, clamp(torTex / 1.4, 0.0, 1.0));
+            if (fd.x > 0.0) {
+              // deep under the wall cloud, in its shade: as grey as it at the top, brightening over the 350 m below
+              // (the shade's edge slants with the sun and is broken by the cloud's lumps; a forming funnel is thin and greyer)
+              float lit = smoothstep(0.03, 0.42, uFunZ.y - p.y + 0.10 * (torTex - 0.95) + 0.25 * dot(vec2(p.x, -p.z) - uTorA.xy, normalize(vec2(uSun.x, -uSun.z) + 1e-5)));
+              sunT *= mix(1.0, mix(0.16, 0.74, lit) * (1.0 - 0.35 * uForm.y), clamp(fd.x * 4.0, 0.0, 1.0));
+              ambT *= mix(1.0, mix(0.6, 1.0, lit), clamp(fd.x * 4.0, 0.0, 1.0));
+            }
           }
           float hf = smoothstep(0.0, 11.0, p.y);
           vec3 sky = mix(vec3(0.16, 0.19, 0.24), vec3(0.42, 0.52, 0.68), hf);
@@ -929,9 +1105,23 @@ export const volumeFrag = /* glsl */ `
           // single scattering follows the phase function; the multiple-scattering fill is isotropic
           // (forward-peaking it made thick cloud glow when looking toward the sun)
           vec3 cloudL0 = sunCol * (phase * sunT + 0.07 * sqrt(sunT)) + sky * (0.12 + 0.88 * ambT);
+          vec3 sideCol = vec3(0.0);
+          {
+            // light that has scattered several times: each order spreads wider and gets deeper
+            float ms = phaseM * sunT + 0.11 * sqrt(sunT) + 0.045 * sqrt(sqrt(sqrt(sunT)));
+            // creases between the lumps get less light than their crowns
+            float cre = mix(1.0, mix(0.62, 1.3, smoothstep(0.25, 0.75, lump)), 1.0 - 0.6 * smoothstep(0.0, 0.3, fd.x));
+            // (the funnel keeps the light it has now)
+            float fun = smoothstep(0.0, 0.25, fd.x);
+            fun *= 1.0 - smoothstep(uFunZ.y - 0.35, uFunZ.y - 0.02, p.y); // its top is lit as the cloud it hangs from
+            cloudL0 = mix(sunCol * ms * mix(1.0, cre, 0.85) + sky * (0.14 + 0.86 * ambT) * cre, cloudL0, fun);
+            // the bright horizon beyond the storm lights its underside from the side
+            float low = 1.0 - smoothstep(uBaseH + 0.6, uBaseH + 3.2, p.y);
+            sideCol = vec3(0.50, 0.46, 0.41) * lt.g * low * cre * 0.27 * (1.0 - 0.6 * fun);
+          }
           // a little side light from the bright horizon (not added up for cloud hanging below the
           // base: a wall cloud sits deep under the storm, in its shadow, with rain round it)
-          vec3 cloudL = cloudL0 + horizon * 0.06 * mott;
+          vec3 cloudL = cloudL0 + horizon * 0.06 * mott + sideCol * mix(1.0, mott, 0.7);
           // Rain is lit mostly from the side (daylight under the base from beyond the storm) and from
           // above through the cloud. Inside a big heavy core that side light has crossed kilometres
           // of rain and is gone, so the core is dark; light rain downstream, with little rain round
@@ -940,20 +1130,26 @@ export const volumeFrag = /* glsl */ `
           // almost nothing and scatter strongly forward (g ~ 0.85), so light diffuses in rather than
           // being cut off: diffuse transmission 1 / (1 + 0.75 (1 - g) tau), not exp(-tau) (which
           // turned the core near-black).
+          vec3 rainL = vec3(0.0);
+          if (rain > 0.02 * sig) { // (not where cloud or funnel is fifty times denser)
           vec2 enr = vec2(p.x, -p.z);
-          float Pbar = 0.25 * (precipAt(enr + vec2(1.5, 0.0)) + precipAt(enr - vec2(1.5, 0.0)) + precipAt(enr + vec2(0.0, 1.5)) + precipAt(enr - vec2(0.0, 1.5)));
+          vec2 aside = (i & 1) == 0 ? vec2(1.5, 0.0) : vec2(0.0, 1.5);
+          float Pbar = 0.5 * (precipAt(enr + aside) + precipAt(enr - aside)); // (two of the four, turn about)
           float side = 1.0 / (1.0 + 0.75 * (1.0 - 0.85) * rainSigma(Pbar) * 0.8);
-          vec3 rainL = (sunCol * sunT * 0.1 + sky * (0.2 + 0.8 * ambT) * mix(0.45, 1.0, side) + horizon * 0.5 * side) * vec3(0.42, 0.46, 0.52);
+          rainL = (sunCol * sunT * 0.1 + sky * (0.2 + 0.8 * ambT) * mix(0.45, 1.0, side) + horizon * 0.5 * side) * vec3(0.42, 0.46, 0.52);
           // parcel mode: under a storm the rain gets little light (the storm above takes the sky, the
           // rain round it the horizon), so a core reads as a dark blue-grey wall; lit as before it
           // matched the haze behind it and read as faint mist although it was opaque
           rainL *= mix(0.45, 0.8, side) * mix(0.7, 1.0, ambT);
+          // drops absorb almost nothing: a core is dim, not black
+          rainL += vec3(0.008, 0.0105, 0.013) + vec3(0.30, 0.29, 0.27) * lt.g * 0.03 * side;
           // Hail: the largest stones fall nearest the updraft, on the core's southern edge. Large ice
           // scatters more and absorbs less than rain, so that shaft reads paler, and, lit by light
           // that has crossed the deep storm, greenish.
           {
             vec2 hc = mix(uCoreP, uUp, 0.45), dh = vec2(p.x, -p.z) - hc;
             rainL *= mix(vec3(1.0), vec3(1.1, 1.2, 1.02), exp(-dot(dh, dh) / 2.5)); // a hint, not a green wall
+          }
           }
           // dust: brown-grey, darker and redder low down where the soil and debris are thickest. A
           // lofted dust cloud scatters nearly as well as cloud (single-scatter albedo ~0.9): it reads
@@ -978,7 +1174,7 @@ export const volumeFrag = /* glsl */ `
           // at the same distance fade together (otherwise they separate into hard layers)
           if (uFogVolKm.y > 0.0) L = mix(L, uFogVol, clamp((t - uFogVolKm.x) / (uFogVolKm.y - uFogVolKm.x), 0.0, 1.0));
           else L = mix(L, vec3(0.55, 0.60, 0.66), 1.0 - exp(-t / 180.0));
-          if (!inTor) dt = cappedStep(dt, sig); // (the first step in cloud too, STORM-33)
+          if (!inTor) dt = cappedStep(dt, sig / deep); // (the first step in cloud too, STORM-33)
           float a = exp(-sig * dt);
           lastSig = sig;
           stepSig = sig;

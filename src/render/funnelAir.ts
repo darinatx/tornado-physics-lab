@@ -102,17 +102,25 @@ export function funnelFlare(z: number, air: FunnelAir, cap: number): number {
 /**
  * The storm view's funnel profile (REND-22/23/28/29), in km: `out.length` levels from `z0` to
  * `z1` (m; the base, where the flare reaches `cap`), the radius from `air` flared toward `cap`
- * (m). The shader carries the top level on into the wall cloud, fading out. Returns the tip's
- * height (m).
+ * (m). The shader carries the top level on into the wall cloud. `drawn` (v1.68, REND-71): the tip and radii (m) the
+ * forming funnel has got to, in place of the rule's. Returns the tip's height (m).
  */
-export function stormFunnelProfile(out: Float32Array, air: FunnelAir, z0: number, z1: number, cap: number, on: boolean): number {
+export function stormFunnelProfile(
+  out: Float32Array,
+  air: FunnelAir,
+  z0: number,
+  z1: number,
+  cap: number,
+  on: boolean,
+  drawn?: { tip: number; radiusAt: (z: number) => number },
+): number {
   const n = out.length;
-  const tip = funnelBottom(air.parent, air.level);
+  const tip = drawn?.tip ?? funnelBottom(air.parent, air.level);
   if (!on) {
     out.fill(0);
     return tip;
   }
-  tipProfile(out, 0, n, z0, z1, tip, (z) => funnelFlare(z, air, cap), 1 / 1000);
+  tipProfile(out, 0, n, z0, z1, tip, drawn?.radiusAt ?? ((z) => funnelFlare(z, air, cap)), 1 / 1000);
   return tip;
 }
 

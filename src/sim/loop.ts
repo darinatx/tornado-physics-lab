@@ -534,6 +534,8 @@ export function createSim(
   /** Spec 01 v3.0: the suction vortices' seeded phases (their own stream, so no other draw moves)
    *  and their orbit, ∫Ω dt since the run began (rad). */
   const multiVortex = !!config.multiVortex && !config.tunnel;
+  /** Spec 01 v4.2 (WIND-41): the app's own runs end as a rope. */
+  const ropeEnding = !!config.ropeEnding;
   /** Spec 04 v3.0 (Spec 08 v1.15): lofted debris carried by the storm; off, it leaves as v2's. */
   const lofting = !!config.lofting && !config.tunnel;
   /** The aloft pool's step, in debris steps (0.1 s), and how many debris steps have run. */
@@ -874,7 +876,7 @@ export function createSim(
   });
   function makeSnapshot(): SimSnapshot {
     const t = stepCount * dt;
-    const lc = lifecycle(t, params);
+    const lc = lifecycle(t, params, ropeEnding);
     const d = headingDir(headingDeg);
     // On the storm's track the tornado moves with the storm plus the occlusion drift (Spec 11 v2.0).
     const sv = stormVel();
@@ -978,7 +980,7 @@ export function createSim(
       headingDeg += params.turnRate * dt;
     }
     stepCount++;
-    if (multiVortex) orbit += orbitRate(lifecycle(stepCount * dt, params)) * dt;
+    if (multiVortex) orbit += orbitRate(lifecycle(stepCount * dt, params, ropeEnding)) * dt;
     if (stormWinds && stepCount % surfaceEvery === 0) rebuildSurface();
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
     if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) {

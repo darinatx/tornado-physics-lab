@@ -63,9 +63,10 @@ export function createTornadoBaker(renderer: THREE.WebGLRenderer, render: Render
       const B = tor.uTorB!.value as THREE.Vector4; // r0, rTop, reach, on
       const C = tor.uTorC!.value as THREE.Vector4; // debris R, debris top, strength, multi-vortex
       const G = tor.uTorGrid!.value as THREE.Vector4;
+      const L = tor.uForm!.value as THREE.Vector4; // how it leans and kinks while it forms
       if (B.w < 0.5) return this.reset();
       const lean = Math.hypot(A.x, A.y);
-      const half = Math.max(B.y, C.x * 3.3) + 0.5 * lean + 0.75 * A.w + 0.08;
+      const half = Math.max(B.y, C.x * 3.3) + 0.5 * lean + 0.75 * A.w + 0.08 + Math.hypot(L.z, L.w) + 0.05 * L.y;
       box.set(A.x * 0.5, A.y * 0.5, half, A.z + 0.06);
       // The grid stays where it was put until the next rebuild, for what it holds fits only there. A new tornado, or one changed by
       // more than the air may move: all of it at once.

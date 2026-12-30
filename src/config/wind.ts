@@ -220,3 +220,9 @@ export const MULTI_VORTEX = {
   lifePlaceMax: 0.85,
   lifeSpacing: 0.3,
 } as const;
+
+/**
+ * Spec 01 v4.2 (WIND-41): the rope ending of the app's own runs. Over the first `narrowBy` of the rope-out the core narrows to `radius`·R_max; the strength holds for `holdTo` of it, then falls to 0 (all –).
+ * Source: set by eye in the mock-up the user reviewed (decision 14).
+ */
+export const ROPE_ENDING = { radius: 0.16, narrowBy: 0.62, holdTo: 0.3 } as const;
