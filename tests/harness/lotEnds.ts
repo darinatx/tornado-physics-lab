@@ -1,9 +1,48 @@
 /** Checks of a site as someone sees it who drives or walks there (Spec 24, TOWN-54, TOWN-55): no lane that runs out into the lawn, a walk to every door. */
-import { blockToWorld } from "../../src/core/blocks/layout";
+import { LOTS } from "../../src/config/towns";
+import { ENTRY } from "../../src/config/blockTypes";
+import { bayOpening } from "../../src/core/blocks/contact";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { bayCenter, blockToWorld } from "../../src/core/blocks/layout";
 import type { BlockSpec } from "../../src/core/blocks/types";
+import { LOCAL_NORMALS } from "../../src/core/damage/layout";
 import type { LotPad, Site } from "../../src/sim/towns/sites";
-import { boxOfBlock, boxOfPad, overlap } from "./lots";
+import { boxOfBlock, boxOfPad, inBox, overlap } from "./lots";
 import type { Box } from "./lots";
+
+/** Where a building's entry doors are, a little way out of the wall (m). */
+const doorsOf = (b: BlockSpec, out: number) =>
+  (b.entries ?? []).map((e) => {
+    const [c, n] = [bayCenter(b, e, 0), LOCAL_NORMALS[e.face]!];
+    return { e, ...blockToWorld(b, c.x + out * n.x, 0, c.z + out * n.z) };
+  });
+/** What is wrong with a site's doors: a path ends at each, each lies at a walk, and none in a window. */
+function doorFaults(s: Site): string[] {
+  const out: string[] = [];
+  const pools = s.pads.filter((p) => p.kind === "pool").map(boxOfPad);
+  const walks = s.pads.filter((p) => p.walk).map(boxOfPad).filter((w) => !pools.some((q) => overlap(w, q)));
+  for (const b of s.blocks) {
+    const doors = doorsOf(b, 0.4);
+    for (const d of doors) if (!walks.some((w) => inBox(w, d.x, d.z, 0.05))) out.push(`a door without a walk (${b.type})`);
+    for (const w of walks) {
+      const ends = [1, -1].filter((e) => inBox(boxOfBlock(b), w.x + e * (w.a + 0.2) * w.dx, w.z + e * (w.a + 0.2) * w.dz) && w.b < 1);
+      for (const e of ends) if (!doors.some((d) => Math.hypot(d.x - (w.x + e * (w.a - 0.4) * w.dx), d.z - (w.z + e * (w.a - 0.4) * w.dz)) < 0.4)) out.push(`a path to a bare wall (${b.type})`);
+    }
+    const list = b.entries ?? [];
+    if (list.some((e, k) => list.some((o, m) => m < k && o.face === e.face && Math.abs(o.u - e.u) < LOTS.doorsApart))) out.push(`two doors close together (${b.type})`);
+    if (b.type === "lowRise") continue;
+    const built = createBlockBuilding(b);
+    built.bays.forEach((w, i) => {
+      const o = bayOpening(built, i);
+      if (o && o.y0 < ENTRY.height && doors.some(({ e }) => e.face === w.face && Math.abs(e.u - w.u) < o.half + e.width / 2)) out.push(`a door in a window (${b.type})`);
+    });
+  }
+  const parts = new Map<number, BlockSpec[]>();
+  for (const b of s.blocks) parts.set(b.group ?? b.id, [...(parts.get(b.group ?? b.id) ?? []), b]);
+  // (Shops and large stores have their fronts of glass, small works their overhead doors.)
+  for (const list of parts.values()) if (!list.some((b) => b.entries?.length) && !["stripMall", "bigBox"].includes(list[0]!.type) && s.kind !== "yard") out.push(`a building without a door (${list[0]!.type})`);
+  return out;
+}
 
 /** A site's ground in squares `step` m wide, along its own axes: what of it can be driven on. */
 export interface Ground {
@@ -93,6 +132,7 @@ export function walkFaults(s: Site): string[] {
   const walks = s.pads.filter((p) => p.walk).map(boxOfPad);
   const lot = s.pads.filter((p) => (p.kind === "asphalt" || p.kind === "concrete") && !p.walk).map(boxOfPad);
   const walls = s.blocks.map(boxOfBlock);
+  const pools = s.pads.filter((p) => p.kind === "pool").map(boxOfPad);
   const wider = (b: Box, by: number): Box => ({ ...b, a: b.a + by, b: b.b + by });
   const joined = walks.map((w) => lot.some((q) => overlap(wider(w, 0.05), q)));
   for (let more = true; more; ) {
@@ -104,13 +144,24 @@ export function walkFaults(s: Site): string[] {
   }
   walks.forEach((w, k) => {
     if (!joined[k]) out.push("a walk that leads to no lot");
-    // Each end is at a lot, a wall or another walk: straight on, or beside its last meter.
-    if (w.a <= 1.5 * w.b) return;
-    const things = [...walks.filter((_, m) => m !== k), ...lot, ...walls];
+    // Each end has a reason to be there: in its last meter a stall, a place for buses, a shop's front or another walk beside it, or straight on a wall or
+    // another walk; pavement only for a path that comes from a door, or where a walk goes on across it.
+    // (A pool's deck is no path.)
+    if (w.a <= 1.5 * w.b || pools.some((q) => overlap(w, q))) return;
+    const more = walks.filter((_, m) => m !== k);
+    const shops = s.blocks.filter((b) => ["stripMall", "bigBox", "lowRise"].includes(b.type)).map(boxOfBlock);
+    const stalls = s.pads.filter((p) => (p.kind === "stalls" && !p.trailers) || p.buses).map(boxOfPad);
+    const paved = [...lot, ...s.ways.map((v) => boxOfPad({ ...v, kind: "asphalt", length: LOTS.main.walk }))];
+    const near = (e: number, along: number, over: number, a: number, b: number): Box => ({ ...w, x: w.x + e * along * w.dx + over * w.dz, z: w.z + e * along * w.dz - over * w.dx, a, b });
+    const path = !stalls.some((q) => overlap(wider(w, 0.2), q));
     for (const e of [1, -1]) {
-      const near = (along: number, over: number, a: number, b: number): Box => ({ ...w, x: w.x + e * along * w.dx + over * w.dz, z: w.z + e * along * w.dz - over * w.dx, a, b });
-      const by = [near(w.a + 0.1, 0, 0.1, 0.8 * w.b), near(w.a - 0.75, w.b + 0.1, 0.75, 0.1), near(w.a - 0.75, -w.b - 0.1, 0.75, 0.1)];
-      if (!by.some((t) => things.some((q) => overlap(t, q)))) out.push("a walk that ends in the grass");
+      const by = [near(e, w.a - 0.5, w.b + 0.1, 0.5, 0.1), near(e, w.a - 0.5, -w.b - 0.1, 0.5, 0.1)];
+      const on = near(e, w.a + 0.1, 0, 0.1, 0.8 * w.b);
+      const fine =
+        by.some((t) => [...stalls, ...shops, ...more].some((q) => overlap(t, q))) ||
+        [...walls, ...more].some((q) => overlap(on, q)) ||
+        (paved.some((q) => overlap(on, q)) && (path || more.some((q) => overlap(near(e, w.a + 6, 0, 6, 0.5 * w.b), q))));
+      if (!fine) out.push("a walk that goes on to nowhere" + (process.env.WHERE ? ` ${(w.x + e * w.a * w.dx).toFixed(1)},${(w.z + e * w.a * w.dz).toFixed(1)}` : ""));
     }
   });
   // (One walk to a building of several parts is enough.)
@@ -122,5 +173,5 @@ export function walkFaults(s: Site): string[] {
     const reached = list.some((b) => beside(b, ["warehouse", "metalBuilding", "churchNave", "churchSteeple"].includes(b.type) ? "any" : "front").some((q) => walks.some((w, k) => joined[k] && overlap(q, w))));
     if (!reached) out.push(`no walk to a building (${list[0]!.type})`);
   }
-  return out;
+  return [...out, ...doorFaults(s)];
 }

@@ -6,7 +6,7 @@
  * mobile home that has rolled, and a fallen spire, are drawn where their body is (Spec 04).
  */
 import * as THREE from "three";
-import { BLOCK_TYPES } from "../config/blockTypes";
+import { BLOCK_TYPES, ENTRY } from "../config/blockTypes";
 import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
 import { bayOpening, FLOOR_T } from "../core/blocks/contact";
 import { blockColumns, blockToWorld } from "../core/blocks/layout";
@@ -64,12 +64,19 @@ export const BLOCK_COLORS = {
   pier: 0x9d9a93,
   skirting: 0xd6d4cc,
   fascia: 0xe8e5dd,
+  /** Entry doors: painted ones, a metal building's or shed's, and a storefront's in its glass; and their frames. */
+  entry: [0x6b2f2a, 0x2f4a3c, 0x33475c, 0x4a3426],
+  entryPlain: 0x5d6469,
+  entryFrame: 0xe8e5dd,
+  entryMetal: 0xaeb3b6,
   /** Sign bands, one per building or shop. */
   trim: [0x7a3b34, 0x35566e, 0x4f6b4a, 0x8a6a35, 0x5c4a6b, 0x3f4449],
 } as const;
 
 /** Thicknesses (m) that only matter to the eye. */
 const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, tall: 0.45, beam: [0.25, 0.4], truss: [0.05, 0.25], fascia: 0.22 } as const;
+/** An entry door's thickness as drawn (m); it stands out from its wall by a few centimeters. */
+const ENTRY_T = 0.1;
 /** A mobile home's piers: spacing along it, and plan size (m). */
 const PIERS = { every: 5, size: 0.4, course: 0.2 } as const;
 const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
@@ -91,6 +98,7 @@ export function blockSlots(b: BlockBuilding): number {
   n += BLOCK_TYPES[b.type].family === "framed" ? lid * OPEN_JOISTS + b.stories - 1 + b.nx + b.nz + 2 : b.cells.length * OPEN_JOISTS;
   n += b.cells.filter((c) => c.hvac).length;
   if (b.floorY > 0) n += 1 + piersOf(b);
+  n += 3 * (b.entries?.length ?? 0);
   return n + b.crossWalls.length + b.frames.length * 3 + blockColumns(b).length;
 }
 
@@ -258,6 +266,25 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       for (const s of [-1, 1]) on(s * (w.len / 2 - T.post), y / 2, t.canopy - T.post, T.post, y, T.post, BLOCK_COLORS.canopy);
     }
   });
+
+  // Its entry doors go with the wall they are in.
+  for (const e of b.entries ?? []) {
+    const [n, tan] = [LOCAL_NORMALS[e.face]!, faceTangent(e.face)];
+    const bays = b.bays.flatMap((w, i) => (w.face === e.face && w.story === b.stories - 1 && Math.abs(w.u - e.u) < (w.len + e.width) / 2 - 0.01 ? [i] : []));
+    if (bays.some((i) => b.bayState[i]! & BAY.wall)) continue;
+    const half = e.face % 2 === 0 ? b.width / 2 : b.depth / 2;
+    const glass = bays.some((i) => { const o = bayOpening(b, i); return !!o && Math.abs(b.bays[i]!.u - e.u) < o.half + e.width / 2; });
+    const leaf = (u: number, off: number, wide: number, high: number, color: number) => {
+      const out = half + off - ENTRY_T / 2;
+      box(n.x * out + tan.x * u, high / 2, n.z * out + tan.z * u, n.x ? ENTRY_T : wide, high, n.x ? wide : ENTRY_T, color);
+    };
+    const plain = metal || b.type === "warehouse";
+    leaf(e.u, 0.03, e.width + 0.16, ENTRY.height + 0.08, glass || plain ? BLOCK_COLORS.entryMetal : BLOCK_COLORS.entryFrame);
+    // (A pair has a line between its leaves.)
+    const leaves = Math.round(e.width / ENTRY.width);
+    for (let k = 0; k < leaves; k++)
+      leaf(e.u + ((k + 0.5) / leaves - 0.5) * e.width, 0.06, e.width / leaves - 0.06, ENTRY.height, glass ? HOUSE_COLORS.glass : plain ? BLOCK_COLORS.entryPlain : BLOCK_COLORS.entry[b.id % BLOCK_COLORS.entry.length]!);
+  }
 
   const cw = b.width / b.nx;
   const cd = b.depth / b.nz;

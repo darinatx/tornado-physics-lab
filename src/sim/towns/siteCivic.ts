@@ -29,6 +29,7 @@ export function fireSite(r: Draws, p: Place): Site {
   const lot = x0 + width + 2;
   // (To its side door, as far back as the cars stand.)
   const door = Math.min(front + depth / 2, sideLot(s, lot, needs, ALL, L.shedWalk) - 1);
+  s.door(x0 + width, door);
   s.walk(x0 + width, door - H, lot, door + H);
   s.way(lot + L.shedWalk + DEEP + AISLE / 2);
   s.green();
@@ -38,7 +39,8 @@ export function fireSite(r: Draws, p: Place): Site {
 /** The town hall, with the police in it: a small brick building behind a lawn, its cars beside it. */
 export function hallSite(r: Draws, p: Place): Site {
   const [width, depth, lawn] = [r.in(...L.hall.width), r.in(...L.hall.depth), r.in(...L.hall.lawn)];
-  const stories = width < 25 && r.is(0.5) ? 2 : 1;
+  // (Two stories only where the lot beside it is long enough for both.)
+  const stories = 2 * width * depth * L.rate.office <= 30 && r.is(0.6) ? 2 : 1;
   const needs = Math.round(width * depth * stories * L.rate.office);
   const w = 2 * L.side + width + 2 + L.shedWalk + MODULE;
   const x0 = -w / 2 + L.side;
@@ -48,8 +50,9 @@ export function hallSite(r: Draws, p: Place): Site {
   const end = sideLot(s, lot, needs, [0.6, 0.6], L.shedWalk);
   // Along its front from the cars to the doors in its middle.
   const z = Math.min(lawn - 0.2, end) - 2 * H;
-  s.walk(x0 + width / 2 - H, z, lot, z + 2 * H);
-  s.walk(x0 + width / 2 - H, z + 2 * H, x0 + width / 2 + H, lawn);
+  const { x } = s.door(x0 + width / 2, lawn, true);
+  s.walk(x - H, z, lot, z + 2 * H);
+  s.walk(x - H, z + 2 * H, x + H, lawn);
   s.way(lot + L.shedWalk + DEEP + AISLE / 2);
   s.green();
   return s.at("hall", p, r.is(0.5), 0, needs);
@@ -73,8 +76,9 @@ export function churchSite(r: Draws, p: Place): Site {
     s.put(blocks, x0 + wide / 2, lawn + deep / 2);
     const lot = x0 + wide + gap;
     sideLot(s, lot, needs, [0.06, 0.06], 2 * H);
-    s.walk(x0 + door - H, lawn - 1 - 2 * H, lot, lawn - 1);
-    s.walk(x0 + door - H, lawn - 1, x0 + door + H, lawn);
+    const { x } = s.door(x0 + door, lawn, true);
+    s.walk(x - H, lawn - 1 - 2 * H, lot, lawn - 1);
+    s.walk(x - H, lawn - 1, x + H, lawn);
     s.way(lot + 2 * H + DEEP + AISLE / 2);
     s.green();
     return s.at("church", p, r.is(0.5), 0, needs);
@@ -87,11 +91,12 @@ export function churchSite(r: Draws, p: Place): Site {
   const x0 = -w / 2 + L.side + spare * r.in(0.2, 0.8);
   const drive = x0 + wide + gap + 2 * H;
   s.put(blocks, x0 + wide / 2, lawn + deep / 2);
-  rearLot(s, drive + L.wayHalf, lot, needs, -w / 2 + L.side, w / 2 - L.side, [0.06, 0.06]);
+  rearLot(s, drive + L.wayHalf, lot, needs, -w / 2 + L.side, w / 2 - L.side, [0.06, 0.06], true);
   s.fill("asphalt", drive, L.lawn, drive + 2 * L.wayHalf, lot);
-  s.walk(drive - 2 * H, lawn - 1 - 2 * H, drive, lot - L.islandPast);
-  s.walk(x0 + door - H, lawn - 1 - 2 * H, drive - 2 * H, lawn - 1);
-  s.walk(x0 + door - H, lawn - 1, x0 + door + H, lawn);
+  s.walk(drive - 2 * H, lawn - 1 - 2 * H, drive, lot - 2 * H);
+  const { x } = s.door(x0 + door, lawn, true);
+  s.walk(x - H, lawn - 1 - 2 * H, drive - 2 * H, lawn - 1);
+  s.walk(x - H, lawn - 1, x + H, lawn);
   s.way(drive + L.wayHalf);
   s.green();
   return s.at("church", p, r.is(0.5), 0, needs);

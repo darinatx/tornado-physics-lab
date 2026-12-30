@@ -252,11 +252,13 @@ export const LOTS = {
   shopWalk: 3.4,
   shedWalk: 1.8,
   pathHalf: 0.75,
+  /** Entry doors of one wall stand at least this far apart (m); where a walk leaves less room for two, one does (a judgment: the length of two rooms). */
+  doorsApart: 8,
   storeDepth: [30, 42],
   storeLeast: 30,
   smallShop: { width: [16, 21], depth: [11, 14.5] },
-  /** A row of shops: its depth, and the shortest. */
-  shops: { depth: [14, 20], least: 20 },
+  /** A row of shops: its depth, the shortest, and the shallowest wing. */
+  shops: { depth: [14, 20], least: 20, wing: 11 },
   /** Stalls by floor, homes and seats (Spec 24, Parking): shops and large stores a m², apartments a home, sheds one for so many m² up to the first ones and then for so many more. */
   rate: { shop: 0.043, office: 0.037, church: 0.085, school: 120, fire: 45, store: 0.051, flat: 1.5, shed: 93, shedMore: 460, shedFirst: 1900 },
   /** Floor for each apartment, stairs and walls with it (m²). */
@@ -287,7 +289,7 @@ export const LOTS = {
   hall: { width: [19, 30], depth: [18, 21], lawn: [6, 11] },
   church: { lawn: [7, 13] },
   /** Schools: the lawn before the drive to its doors and round the building, and the strip along the walk where buses stand. */
-  school: { lawn: [3, 26], side: 9, bus: 3.4, buses: 4 },
+  school: { lawn: [5, 26], side: 9, bus: 3.4, buses: 4 },
   /** Yards of small works: between their buildings, and the buildings. */
   yard: { wide: [24, 30], width: [18, 34], depth: [14, 22] },
 } as const;

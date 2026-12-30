@@ -72,7 +72,7 @@ export function storeSite(r: Draws, p: Place, modules: number, d: number = L.str
 /** A row of shops along the back of a strip 46 m or so deep, before it a lane with a row of stalls on both sides. Where it's wide enough, with a wing of shops
  *  along one side, or with two ways in. */
 export function shopsSite(r: Draws, p: Place, w: number): Site {
-  const wing = w >= 78 && r.is(0.4) ? r.in(...L.shops.depth) : 0;
+  let wing = w >= 86 && r.is(0.4) ? r.in(...L.shops.depth) : 0;
   const lot = L.lawn + MODULE;
   const front = lot + L.shopWalk;
   const x0 = -w / 2 + L.side;
@@ -95,6 +95,8 @@ export function shopsSite(r: Draws, p: Place, w: number): Site {
   // As much floor as the stalls are for: the wing first, then the row at the back.
   const stalls = new Draft(r, w, 1, 12).count(rows);
   const long = wing ? front + depth - L.lawn - 2 : 0;
+  // (A wing no deeper than leaves the row at the back its shortest.)
+  if (wing) wing = Math.max(L.shops.wing, Math.min(wing, (stalls / L.rate.shop - L.shops.least * depth) / long));
   const rest = (d: number) => (stalls / L.rate.shop - wing * long) / d;
   const room = x1 + (wing ? L.shopWalk : 0) - x0;
   while (rest(depth) > room && depth < 24) depth++;
@@ -151,7 +153,10 @@ export function cornerShop(r: Draws, p: Place, long: number): Site {
 export function mainStreetSite(r: Draws, p: Place, w: number): Site {
   const M = L.main;
   const widths: number[] = [];
-  const room = w - 2 * L.wayHalf - 2;
+  // (The drive to the lot behind, a walk beside it, and a meter to either wall.)
+  const H = L.pathHalf;
+  const gap = 2 * L.wayHalf + 2 * H + 2;
+  const room = w - gap;
   for (let left = room; left > 0; ) {
     const v = Math.min(left, r.in(...M.width));
     // (The last takes what is left; nothing narrower than the narrowest shop.)
@@ -164,23 +169,24 @@ export function mainStreetSite(r: Draws, p: Place, w: number): Site {
   let way = 0;
   const usual = r.in(...M.depth);
   widths.forEach((v, k) => {
-    if (k === gate) (way = x + 1 + L.wayHalf), (x += 2 * L.wayHalf + 2);
+    if (k === gate) (way = x + 1 + 2 * H + L.wayHalf), (x += gap);
     shops.push({ x: x + v / 2, width: v - 0.05, depth: Math.min(M.depth[1], Math.max(M.depth[0], usual + r.in(-4, 4))), stories: r.is(0.5) ? 1 : r.is(0.8) ? 2 : 3 });
     x += v;
   });
-  if (gate === widths.length) way = x + 1 + L.wayHalf;
+  if (gate === widths.length) way = x + 1 + 2 * H + L.wayHalf;
   const floor = shops.reduce((t, q) => t + q.width * q.depth, 0);
   const lot = M.walk + M.depth[1] + 3;
   const [a, b] = [-w / 2 + L.side, w / 2 - L.side];
   // Less those at the curb; at least a dozen, and never more than one double row.
   const needs = Math.max(M.least, Math.round(floor * L.rate.shop - M.curb * (w / M.block)));
   const s = new Draft(r, w, lot + MODULE + L.side, 12);
-  const stalls = rearLot(s, way, lot, needs, a, b, L.taken.shops);
+  const stalls = rearLot(s, way, lot, needs, a, b, L.taken.shops, true);
+  s.walk(way - L.wayHalf - 2 * H, M.walk, way - L.wayHalf, lot - 2 * H);
   s.fill("asphalt", way - L.wayHalf, M.walk, way + L.wayHalf, lot);
   shops.forEach((q, k) => s.stand("lowRise", p.id + k, q.x, M.walk + q.depth / 2, FACE.road, { width: q.width, depth: q.depth, stories: q.stories }));
   // The sidewalk before them, up to the drive on both sides.
   s.walk(-w / 2, 0, way - L.wayHalf, M.walk);
-  s.walk(way + L.wayHalf, 0, w / 2, M.walk);
+  if (gate < widths.length) s.walk(way + L.wayHalf, 0, w / 2, M.walk);
   s.way(way, L.wayHalf, M.walk);
   s.green();
   return s.at("main", p, false, 0, Math.min(needs, stalls));

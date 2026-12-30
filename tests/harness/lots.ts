@@ -1,6 +1,6 @@
 /** Checks of a site and its lot (Spec 24, TOWN-44, TOWN-45, TOWN-53), at any angle: what is wrong with it, in words. */
 import { LOTS } from "../../src/config/towns";
-import { PARKING } from "../../src/config/terrain";
+import { PARKING, STREETS } from "../../src/config/terrain";
 import { VEHICLES } from "../../src/config/vehicles";
 import { bayCenter, blockToWorld, layoutBlock } from "../../src/core/blocks/layout";
 import type { BlockSpec } from "../../src/core/blocks/types";
@@ -24,7 +24,7 @@ export interface Box {
 export const boxOfPad = (p: Pad): Box => ({ x: p.x + (p.dx * p.length) / 2, z: p.z + (p.dz * p.length) / 2, dx: p.dx, dz: p.dz, a: p.length / 2, b: p.half });
 export const boxOfBlock = (b: Pick<BlockSpec, "x" | "z" | "yaw" | "width" | "depth">): Box => ({ x: b.x, z: b.z, dx: Math.cos(b.yaw), dz: -Math.sin(b.yaw), a: b.width / 2, b: b.depth / 2 });
 export const boxOfCar = (v: VehicleSpec): Box => ({ x: v.x, z: v.z, dx: Math.cos(v.yaw), dz: -Math.sin(v.yaw), a: VEHICLES[v.kind].length / 2, b: VEHICLES[v.kind].width / 2 });
-const inBox = (o: Box, x: number, z: number, more = 0): boolean => {
+export const inBox = (o: Box, x: number, z: number, more = 0): boolean => {
   const [u, w] = [x - o.x, z - o.z];
   return Math.abs(u * o.dx + w * o.dz) <= o.a + more && Math.abs(u * o.dz - w * o.dx) <= o.b + more;
 };
@@ -64,6 +64,25 @@ export function siteFaults(s: Site): string[] {
     if (all.some((q) => overlap(w, q, 0.02))) out.push("a building on the pavement");
   }
   for (const p of all) if (corners(p).some((c) => fromSite(s, c.x, c.z) > 1e-6)) out.push("pavement off the site's land");
+  // A way in is of what the lot is where it begins (the user, 2026-12-29).
+  for (const w of s.ways) {
+    const at = all.findIndex((q) => inBox(q, w.x - 0.5 * w.dx, w.z - 0.5 * w.dz));
+    const pad = s.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete")[at];
+    if (!pad) out.push("a way in to no pavement");
+    else if (pad.kind !== w.lot) out.push("a way in of another color than the lot");
+  }
+  // A curb stands between pavement and green, not between two greens: it would look like a line drawn on the lawn (the user, 2026-12-29).
+  const greens = s.pads.filter((p) => p.kind === "island").map(boxOfPad);
+  const open = (x: number, z: number) => all.some((q) => inBox(q, x, z)) && !greens.some((q) => inBox(q, x, z, -STREETS.curb));
+  for (const q of greens)
+    for (const [dx, dz, a, b] of [[q.dx, q.dz, q.a, q.b], [-q.dx, -q.dz, q.a, q.b], [q.dz, -q.dx, q.b, q.a], [-q.dz, q.dx, q.b, q.a]] as const) {
+      let bare = 0;
+      for (let v = -b + 0.4; v <= b - 0.4; v += 0.2) {
+        const at = (u: number) => [q.x + u * dx + v * dz, q.z + u * dz - v * dx] as const;
+        if (all.some((o) => inBox(o, ...at(a - 0.05))) && !greens.some((o) => o !== q && inBox(o, ...at(a - 0.05), -STREETS.curb)) && !open(...at(a + 0.2)) && !s.blocks.some((w) => inBox(boxOfBlock(w), ...at(a + 0.2)))) bare += 0.2;
+      }
+      if (bare > 0.5) out.push("a curb between grass and grass" + (process.env.WHERE ? ` ${(q.x + a * dx).toFixed(1)},${(q.z + a * dz).toFixed(1)}` : ""));
+    }
   // A pool lies whole on its deck, 2.5 m from the lawn on all sides.
   for (const p of s.pads.filter((q) => q.kind === "pool").map(boxOfPad)) {
     const wide = { ...p, a: p.a + 2.5, b: p.b + 2.5 };

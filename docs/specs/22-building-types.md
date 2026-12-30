@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.23) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.24) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -795,7 +795,7 @@ its unit and source.
 
 - **BLDG-01**: Layout: the same seed gives the same building; bays and cells tile each block's faces
   and plan exactly; doors, glazing, parapets, canopies, cross walls and HVAC units follow the type's
-  table.
+  table. An entry door *(v1.24)* lies in the wall between the windows, as near to where it is asked for as there is room, and changes nothing else.
 - **BLDG-02**: Loads: wall and roof coefficients match the tables for every face, wind direction and
   roof zone; a part's load uses its nearest sample, no farther than 40 m in plan and 12 m in height.
 - **BLDG-03**: Internal pressure is per compartment: a broken storefront pressurizes its own shop and
@@ -890,6 +890,7 @@ its unit and source.
 
 ## Simplifications / out of scope
 
+- **Entry doors** *(v1.24)*, where a walk leads to one in a generated town, are drawn only: 0.91 × 2.13 m a leaf, in the wall between the ground story's windows, or in the glass of a front that has no wall wide enough. They have no strength of their own and go with the wall bay they are in.
 - Rectangular blocks with flat roofs, except the types with gable or steep roofs named above.
 - *(v1.7)* A mobile home that slides stays level at its height, on piers that lean instead of falling flat. Its
   skirting is the foot of its walls. The walls and roof of a unit that has rolled are not damaged one by one.
@@ -997,6 +998,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.24 (2026-12-30, Phase 16 slice D): entry doors where walks lead to a building of a generated town (Spec 24, TOWN-54; BLDG-01), as a simplification: drawn only. The hand-made towns have none. **Cost:** none in the physics step. Approved.
 - v1.23 (2026-12-29, Phase 16 slice D): overhead doors side by side at one end of their wall, for docks trucks can reach and a fire station (Spec 24, TOWN-56). Only buildings of generated towns have it; the hand-made towns are unchanged. **Cost:** none. Approved.
 - v1.22 (2026-12-28, Phase 15 slice D): the building types measured again on the balanced wind (Spec 01 v4.0), whose inflow hugs the ground. Low
   buildings feel a little more wind for the same speed at 10 m, tall ones a little less. Thirteen of the fifteen kinds moved by about 3% or less on average

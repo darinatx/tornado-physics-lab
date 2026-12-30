@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { BLOCK_CALIBRATION_DOD, BLOCK_CAPACITY, BLOCK_CP, BLOCK_ENGINEERING, BLOCK_FACTORS, BLOCK_SAMPLE_SPACING, BLOCK_TYPE_IDS, BLOCK_TYPES, BUILDING_KINDS, DOD_RULES, roofCps, UNIT } from "../../src/config/blockTypes";
+import { BLOCK_CALIBRATION_DOD, BLOCK_CAPACITY, BLOCK_CP, BLOCK_ENGINEERING, BLOCK_FACTORS, BLOCK_SAMPLE_SPACING, BLOCK_TYPE_IDS, BLOCK_TYPES, BUILDING_KINDS, DOD_RULES, ENTRY, roofCps, UNIT } from "../../src/config/blockTypes";
 import type { BlockCapacities, BlockPart, BlockTypeId, DamageRule } from "../../src/config/blockTypes";
 import { CP, CPI } from "../../src/config/buildings";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
+import { bayOpening } from "../../src/core/blocks/contact";
 import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, createBlocks, faceCos, rateBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { bayCenter, bayCounts, blockColumns, blockToWorld, buildingSpecs, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
+import { bayCenter, bayCounts, blockColumns, blockToWorld, buildingSpecs, entryPlace, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
 import { bayCapacity, frameCapacity, frameLoad, frameShear, pFree, pTop, roofUplift, roomCpi, roomOpenings } from "../../src/core/blocks/loads";
 import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, buildingLosses, destroyedFrom, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
@@ -109,6 +110,29 @@ describe("Spec 22 — building types", () => {
           expect(d.x).toBeCloseTo(spec.width / 2 - (k + 1.5) * bay, 6);
         });
       }
+  });
+
+  test("BLDG-01: an entry door goes in the wall between the windows, as near as there is room, or in a storefront's glass (v1.24); it changes nothing else of a building", () => {
+    each((type, seed) => {
+      const b = make(type, seed);
+      for (let face = 0; face < 4; face++) {
+        const long = face % 2 === 0 ? b.depth : b.width;
+        const open = b.bays.flatMap((w, i) => { const o = w.face === face && w.story === b.stories - 1 && w.y0 < 1 ? bayOpening(b, i) : null; return o ? [{ u: w.u, half: o.half, glass: w.glass }] : []; });
+        for (const f of [-0.4, -0.1, 0, 0.25]) {
+          const { u, glass } = entryPlace(b, face, f * long, ENTRY.width);
+          expect(Math.abs(u) + ENTRY.width / 2, `${type} ${face}`).toBeLessThan(long / 2);
+          const over = open.filter((o) => Math.abs(o.u - u) < o.half + ENTRY.width / 2 + ENTRY.beside - 1e-9);
+          if (b.type === "churchSteeple") continue;
+          if (glass) expect(over.map((o) => o.u)).toEqual([u]);
+          else expect(over, `${type} ${face} at ${u}`).toEqual([]);
+          // Nothing nearer has room.
+          if (!glass) for (let v = -Math.abs(u - f * long) + 0.02; v < Math.abs(u - f * long) - 0.02; v += 0.05) expect(open.some((o) => Math.abs(o.u - f * long - v) < o.half + ENTRY.width / 2 + ENTRY.beside) || Math.abs(f * long + v) + ENTRY.width / 2 + ENTRY.beside > long / 2, `${type} ${face}`).toBe(true);
+        }
+      }
+      const { entries, ...with_ } = createBlockBuilding({ ...randomBlockSpec(type, 1, createRng(seed)), entries: [{ face: 3, u: 0, width: ENTRY.width }] });
+      expect(entries).toHaveLength(1);
+      expect(with_).toEqual(createBlockBuilding(randomBlockSpec(type, 1, createRng(seed))));
+    });
   });
 
   test("BLDG-02: wall and roof coefficients by face, direction and zone; nearest samples", () => {

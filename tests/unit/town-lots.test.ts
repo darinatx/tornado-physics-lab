@@ -49,15 +49,30 @@ describe("Spec 24 — sites and lots", () => {
       expect(openEnds(s)).toEqual([]);
       expect(openEnds(without(s, (p) => p.kind === "island")).length, s.kind).toBeGreaterThan(0);
     }
+    const open = some(30, 1, ["open court"])[0]!;
     expect(walkFaults(court)).toEqual([]);
-    expect(Object.keys(countOf(walkFaults(without(court, (p) => !!p.walk))))).toEqual(["no walk to a building (apartments)"]);
+    expect(Object.keys(countOf(walkFaults(without(court, (p) => !!p.walk))))).toEqual(["no walk to a building (apartments)", "a door without a walk (apartments)"]);
+    // Paths to walls without a door, and a door under which none ends.
+    expect(Object.keys(countOf(walkFaults({ ...court, blocks: court.blocks.map((b) => ({ ...b, entries: undefined })) })))).toEqual(["a path to a bare wall (apartments)", "a building without a door (apartments)"]);
+    expect(walkFaults({ ...court, blocks: court.blocks.map((b) => ({ ...b, entries: b.entries!.map((e) => ({ ...e, u: e.u + 1.6 })) })) })).toEqual(expect.arrayContaining(["a door without a walk (apartments)", "a door in a window (apartments)"]));
+    const two = { ...court, blocks: court.blocks.map((b) => ({ ...b, entries: [...b.entries!, { ...b.entries![0]!, u: b.entries![0]!.u + 4 }] })) };
+    expect(walkFaults(two)).toContain("two doors close together (apartments)");
+    // The end island's curb left on the lawn.
+    const isle = open.pads.find((p) => p.kind === "island" && p.length > 5)!;
+    expect(faults({ ...open, pads: open.pads.map((p) => (p === isle ? { ...p, x: p.x + 0.35 * p.dx + 0.35 * p.dz, z: p.z + 0.35 * p.dz - 0.35 * p.dx, length: p.length - 0.7 } : p)) })).toMatch(/a curb between grass and grass/);
+    // A walk that runs on past the last stall it serves, by the end island, as the user found them (2026-12-29); and a way in of another color.
+    expect(walkFaults(open)).toEqual([]);
+    const beside = open.pads.filter((p) => p.walk).sort((a, b) => b.length - a.length)[0]!;
+    for (const [on, back] of [[4, 0], [4, 4]] as const)
+      expect(walkFaults({ ...open, pads: open.pads.map((p) => (p === beside ? { ...p, x: p.x - back * p.dx, z: p.z - back * p.dz, length: p.length + on } : p)) })).toContain("a walk that goes on to nowhere");
+    for (const q of [store, open]) expect(faults({ ...q, ways: q.ways.map((w) => ({ ...w, lot: w.lot === "asphalt" ? ("concrete" as const) : ("asphalt" as const) })) })).toBe("a way in of another color than the lot");
     const deck = court.pads.find((p) => p.kind === "pool")!;
     expect(deck).toBeDefined();
     expect(faults({ ...court, pads: court.pads.map((p) => (p === deck ? { ...p, x: p.x + 4 } : p)) })).toMatch(/pool without its deck/);
     expect(faults({ ...court, trees: [{ x: first!.x, z: first!.z }, ...court.trees] })).toMatch(/tree/);
   });
 
-  test.each(ANGLES)("TOWN-43, TOWN-44, TOWN-45, TOWN-54, TOWN-55: at %i° every stall is whole, on an aisle and joined to the way in, as many as the table says; no lane runs out into the lawn, and a walk leads to every building", (deg) => {
+  test.each(ANGLES)("TOWN-43, TOWN-44, TOWN-45, TOWN-54, TOWN-55: at %i° every stall is whole, on an aisle and joined to the way in, as many as the table says; no lane runs out into the lawn, a walk leads to every building's door and none goes on to nowhere", (deg) => {
     for (const s of some(deg)) expect(countOf([...siteFaults(s), ...openEnds(s), ...walkFaults(s)]), `${s.name} at ${s.x}`).toEqual({});
   });
 
@@ -150,6 +165,21 @@ describe("Spec 24 — sites and lots", () => {
       // (Lines are thin: some places on them.)
       for (const p of s.pads.filter((q) => q.kind === "stalls").slice(0, 12)) close.push([p.x + p.stall! * p.dx + (p.half / 2) * p.dz, p.z + p.stall! * p.dz - (p.half / 2) * p.dx]);
       for (const p of s.pads.filter((q) => q.kind === "pool")) for (const f of [0.2, 0.5, 0.8]) close.push([p.x + f * p.length * p.dx, p.z + f * p.length * p.dz]);
+      // The ways in, from the lot out: the color of the lot they begin at.
+      for (const v of s.ways) {
+        const at = (out: number, left: number) => [v.x + out * v.dx + left * v.dz, v.z + out * v.dz - left * v.dx] as const;
+        let [there, here] = [0, 0];
+        for (const out of [0.5, 1.5, 2.5]) for (const left of [-0.6, 0.1, 0.5]) {
+          const q = at(out, left * v.half);
+          close.push([...q]);
+          expect(roadSurface(net, ...q), s.kind).toBe(roadSurface(net, ...at(-0.5, left * v.half)));
+          const shade = ([a, b]: readonly [number, number]) => light(draw(a, b, [[0.02, 0], [0, 0.02]])) / 9;
+          there += shade(q);
+          here += shade(at(-out, left * v.half));
+        }
+        // (On average: pavement has a grain.)
+        expect(Math.abs(there - here), `${s.kind}: the way in at ${at(1, 0).map((u) => u.toFixed(1)).join()}`).toBeLessThan(0.15);
+      }
       for (const [x, z] of close) {
         const is = what(x, z);
         // (Not right at an edge, nor on an island's curb.)

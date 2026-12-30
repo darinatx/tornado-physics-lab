@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
-import { BLOCK_CLASS_LABEL, BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
+import { BLOCK_CLASS_LABEL, BLOCK_TYPE_IDS, BLOCK_TYPES, ENTRY } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
 import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { blockColumns, randomBlockSpec } from "../../src/core/blocks/layout";
+import { blockColumns, entryPlace, randomBlockSpec, worldToBlock } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
 import { OPEN_JOISTS } from "../../src/core/blocks/pieces";
@@ -39,6 +39,38 @@ const shown = (mesh: InstancedMesh): string[] =>
     .sort();
 
 describe("typed buildings drawn, inspected and reported", () => {
+  test("REND-34: an entry door shows a leaf or two in a frame, on its wall, and is gone with it (v1.66)", () => {
+    for (const type of ["apartments", "warehouse", "churchNave", "lowRise", "metalBuilding"] as const) {
+      const spec = randomBlockSpec(type, 7, createRng(3), 5, -8, 0.4);
+      const bare = blockInstances(createBlockBuilding(spec), false);
+      for (const [face, leaves] of [[3, 1], [0, 2], [2, 1], [1, 2]] as const) {
+        const width = leaves * ENTRY.width;
+        const { u } = entryPlace(spec, face, 1, width);
+        const b = createBlockBuilding({ ...spec, entries: [{ face, u, width }] });
+        const all = blockInstances(b, false);
+        expect(all.length).toBeLessThanOrEqual(blockSlots(b));
+        const more = all.filter((i) => !bare.some((k) => k.p.every((v, n) => v === i.p[n]) && k.s.every((v, n) => v === i.s[n])));
+        expect(more.length, `${type} ${face}`).toBe(1 + leaves);
+        expect(all.length).toBe(bare.length + more.length);
+        for (const i of more) {
+          const l = worldToBlock(b, i.p[0], i.p[1], i.p[2]);
+          expect(i.p[1] + i.s[1] / 2).toBeGreaterThan(ENTRY.height);
+          expect(i.p[1] + i.s[1] / 2).toBeLessThan(b.storyHeight);
+          // It stands out of the wall a little, and is seen there with the few boxes of a whole building too.
+          const out = [l.x - b.width / 2, l.z - b.depth / 2, -l.x - b.width / 2, -l.z - b.depth / 2][face]! + Math.min(i.s[0], i.s[2]) / 2;
+          expect(out).toBeGreaterThan(0.01);
+          expect(out).toBeLessThan(0.1);
+        }
+        expect(wholeBoxes(b).length).toBe(wholeBoxes(createBlockBuilding(spec)).length + more.length);
+        const at = b.bays.findIndex((w) => w.face === face && w.story === b.stories - 1 && Math.abs(w.u - u) < w.len / 2);
+        b.bayState[at]! |= BAY.wall;
+        const down = createBlockBuilding(spec);
+        down.bayState[at]! |= BAY.wall;
+        expect(blockInstances(b, false)).toEqual(blockInstances(down, false));
+      }
+    }
+  });
+
   test.each(BLOCK_TYPE_IDS)("REND-34: every part of a %s shows exactly while it stands", (type) => {
     const b = make(type);
     const t = BLOCK_TYPES[type];

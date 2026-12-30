@@ -290,6 +290,9 @@ export const BLOCK_MASS = {
   purlin: 5,
 } as const;
 
+/** An entry door's leaf: 3 ft wide, a pair twice that, and 7 ft high (m; SDI A250.8's usual hollow metal door), and the least wall between it and a window. */
+export const ENTRY = { width: 0.91, height: 2.13, beside: 0.12 } as const;
+
 /** Glass starts this high above the floor (m), unless its type says otherwise. */
 export const GLASS_SILL = 0.3;
 

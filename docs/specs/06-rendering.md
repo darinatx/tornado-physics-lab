@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.65) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.66) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -354,7 +354,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   is, with the damage they left with *(v1.39)*. The dry-laid piers a home rolled off are down to their bottom
   course (0.2 m) *(v1.40)*. A framed building's columns, floors and roof beams show wherever its façade or roof is
   gone: they never go *(v1.41)*. Damage color is that of the
-  house DOD with the nearest wind (BLDG-20).
+  house DOD with the nearest wind (BLDG-20). An entry door *(v1.66)* is a frame with a leaf or two, a few centimeters proud of its wall, and is gone with any bay it is in.
 - **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways, lot entrances and park walks *(v1.41)* (Spec 05)
   are drawn in the ground's own material, from the same data the sim's cover uses: what is drawn at a
   point is what `surfaceAt` gives there. Edges are sharp at any distance (worked out per pixel, not
@@ -807,6 +807,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.66 (2026-12-30, Phase 16 slice D): entry doors on typed buildings (REND-34, Spec 22 v1.24), and ways in painted as the lot they lead to (REND-49, Spec 24 TOWN-52). **Cost:** two or three boxes a door, on generated sites only; no more branches in the road shader. Approved.
 - v1.65 (2026-12-29, Phase 16 slice D): a pool in the road shader, water within a pale rim, drawn on its deck as islands are on a lot (REND-49, Spec 24 TOWN-52). **Cost:** one more comparison for each entry of a lot; none elsewhere. Approved.
 - v1.64 (2026-12-29, Phase 16 slice D): lots at any angle in the road shader: asphalt, concrete, islands and stall lines, each edge and line by the pixel's size across it, and lots seen from afar by their own outline as long as a road would be (REND-49, Spec 24 TOWN-52). **Cost:** one branch for each entry of the drives' list; at most 0.1 ms of a picture (*target*). Approved.
 - v1.63 (2026-12-29, from `main`, where it was v1.53 and decision 30): the funnel, its dust and the updraft's bands no longer turn backwards while the tornado widens or weakens (REND-70, decision 34). Found by the user. **Cost:** none to speak of, a few additions a draw; no work in the physics step. Approved.

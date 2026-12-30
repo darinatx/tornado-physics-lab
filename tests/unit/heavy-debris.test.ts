@@ -12,6 +12,7 @@ import { supportHeight } from "../../src/core/debris/piece";
 import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
+import { FIRST_BLOCK } from "../../src/sim/changes";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
@@ -1533,10 +1534,11 @@ describe("Spec 04 v3.16 — the heavy world leaves out what can't matter", () =>
   type Inside = { bodies: { p: Piece; collider: Collider; ccd: boolean }[]; partsNear: { off(i: number): Collider[] } };
   type Collider = { contactCollider(o: Collider, ahead: number): unknown; isEnabled(): boolean };
   /** Whether any body touches a part that is switched off, in the first building. */
+  /** The parts switched off, of the first house or the first typed building. */
+  const offParts = (h: HeavyDebris): Collider[] => [0, FIRST_BLOCK].flatMap((n) => (h as unknown as Inside).partsNear.off(n));
   const touchesOff = (h: HeavyDebris): boolean => {
-    const { bodies, partsNear } = h as unknown as Inside;
-    const off = partsNear.off(0);
-    return bodies.some((b) => off.some((c) => c.contactCollider(b.collider, 0) !== null));
+    const off = offParts(h);
+    return (h as unknown as Inside).bodies.some((b) => off.some((c) => c.contactCollider(b.collider, 0) !== null));
   };
   const typed = (type: "bigBox" | "midRise"): BlockBuilding => createBlockBuilding({ ...randomBlockSpec(type, 100_001, createRng(1), 0, 0, 0.3) });
   const spun = (p: Piece, rng: () => number): Piece => {
@@ -1547,7 +1549,7 @@ describe("Spec 04 v3.16 — the heavy world leaves out what can't matter", () =>
 
   test.each(["house", "bigBox", "midRise"] as const)("DEB-54, DEB-55: a heavy piece thrown at any speed meets every part of a building in its way, those switched off too, and none gets through: %s", (what) => {
     const rng = createRng(11);
-    let [most, least] = [0, 1];
+    let [most, least, seen] = [0, 1, 0];
     for (let n = 0; n < 40; n++) {
       const house = what === "house" ? exactHouse() : null;
       const block = what === "house" ? null : typed(what);
@@ -1566,15 +1568,21 @@ describe("Spec 04 v3.16 — the heavy world leaves out what can't matter", () =>
         mon.observe(k * DT, [{ key: "p", source: "debris", label: "p", pos: p.pos }]);
         h.step(air(0), "open", (k + 1) * DT);
         expect(touchesOff(h), `${n}, ${v.toFixed(0)} m/s, step ${k}`).toBe(false);
+        if (offParts(h).length) seen++;
       }
       const built = h as unknown as { built: Map<number, { colliders: Collider[] }>; blockBuilt: Map<number, { set: { colliders: Collider[] } }> };
-      const all = built.built.get(0)?.colliders ?? built.blockBuilt.get(0)?.set.colliders ?? [];
-      const share = all.filter((c) => c.isEnabled()).length / Math.max(all.length, 1);
-      [most, least] = [Math.max(most, share), Math.min(least, share)];
+      const all = built.built.get(0)?.colliders ?? built.blockBuilt.get(FIRST_BLOCK)?.set.colliders ?? [];
+      // (Its parts are let go again once the piece is far off.)
+      if (all.length) {
+        const share = all.filter((c) => c.isEnabled()).length / all.length;
+        [most, least] = [Math.max(most, share), Math.min(least, share)];
+      }
       expect(mon.violations, `${n}, ${v.toFixed(0)} m/s`).toEqual([]);
       h.dispose();
     }
     // (And they are left out: the most a single piece kept in, and the least.)
+    // (In how many steps parts were off: looked for under a number no building has, none ever would be.)
+    expect(seen).toBeGreaterThan(50);
     expect(most).toBeLessThan(1);
     expect(least).toBeLessThan(0.3);
   });
@@ -1634,11 +1642,11 @@ describe("Spec 04 v3.16 — the heavy world leaves out what can't matter", () =>
     h.take(panel(home.width / 2 + 4, 0.08, 0), NOBODY, 0);
     for (let k = 1; k < 40; k++) h.step(air(0), "open", k * DT);
     const near = (h as unknown as Inside).partsNear;
-    expect(near.off(0).length).toBeGreaterThan(0);
+    expect(near.off(FIRST_BLOCK).length).toBeGreaterThan(0);
     home.shift = { x: 0.1, z: 0 };
     home.rev++;
     h.step(air(0), "open", 40 * DT);
-    expect(near.off(0)).toEqual([]);
+    expect(near.off(FIRST_BLOCK)).toEqual([]);
     h.dispose();
   });
 });

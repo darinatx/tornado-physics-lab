@@ -5,6 +5,13 @@ import type { MissileInfo } from "../damage/types";
 import type { Vec2, Vec3 } from "../math/vec";
 
 /** Geometry and identity of a typed building (Spec 22), before its parts are laid out. */
+export interface Entry {
+  readonly face: number;
+  /** Its middle along the face, as a bay's (m), and how wide it is. */
+  readonly u: number;
+  readonly width: number;
+}
+
 export interface BlockSpec {
   id: number;
   type: BlockTypeId;
@@ -26,6 +33,8 @@ export interface BlockSpec {
   penthouse?: true;
   /** So many overhead doors side by side, one bay from the corner at the wall's end toward local +X, or −X if negative (Spec 22 v1.23); absent: spread along it. */
   docks?: number;
+  /** Its entry doors on the ground story, where a walk leads to them (Spec 22 v1.24): only drawn, as part of the wall they are in. */
+  entries?: readonly Entry[];
   /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
   group?: number;
 }

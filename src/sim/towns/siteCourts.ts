@@ -17,6 +17,8 @@ interface Slot {
   walk: number;
   /** From where to where that walk goes, along the front. */
   span: readonly [number, number];
+  /** Where its doors are, along the front. */
+  doors?: number[];
 }
 type At = (u: number) => { x: number; z: number; turn: number };
 
@@ -43,14 +45,20 @@ const floorFor = (stalls: number) => (stalls / L.rate.flat) * L.homeFloor;
  *  its doors. How many homes. */
 function build(s: Draft, r: Draws, first: number, slots: readonly Slot[], deep: number): number {
   const floor = floorFor(s.stalls);
-  const fit = Math.min(1, floor / 2 / (lengthOf(slots) * deep));
-  const third = Math.min(1, Math.max(0, floor / (lengthOf(slots) * deep * fit) - 2));
+  const two = Math.min(1, floor / 2 / (lengthOf(slots) * deep));
+  // A third story on some of them, from one or another on, as long as at least half of it is needed; then all a little shorter, if that is too much.
+  const area = slots.map((q) => q.width * two * deep);
+  let left = floor - 2 * area.reduce((t, v) => t + v, 0);
+  const high = new Set<number>();
+  const first3 = r.int(0, Math.max(0, slots.length - 1));
+  for (let k = 0; k < slots.length; k++) {
+    const j = (first3 + k) % slots.length;
+    if (left >= area[j]! / 2) (high.add(j), (left -= area[j]!));
+  }
+  const fit = two * Math.min(1, floor / (floor - left));
   let homes = 0;
-  let owed = r.in(0.2, 0.8);
   slots.forEach((q, k) => {
-    owed += third;
-    const stories = owed >= 1 ? 3 : 2;
-    if (stories === 3) owed -= 1;
+    const stories = high.has(k) ? 3 : 2;
     const width = q.width * fit;
     s.stand("apartments", first + k, q.x, q.z, q.turn, { width, depth: deep, stories });
     homes += Math.round((width * deep * stories) / L.homeFloor);
@@ -58,8 +66,9 @@ function build(s: Draft, r: Draws, first: number, slots: readonly Slot[], deep: 
     const [nx, nz] = [-Math.round(Math.sin(q.turn)), -Math.round(Math.cos(q.turn))];
     const on = (v: number) => Math.min(Math.max(v, q.span[0] + H), q.span[1] - H);
     for (const e of width >= 30 ? [-0.25, 0.25] : [0]) {
-      const x = nz ? on(q.x + e * width) : q.x + (nx * deep) / 2;
-      const z = nx ? on(q.z + e * width) : q.z + (nz * deep) / 2;
+      const { x, z, old } = s.door(nz ? on(q.x + e * width) : q.x + (nx * deep) / 2, nx ? on(q.z + e * width) : q.z + (nz * deep) / 2, false, [q.span[0] + H, q.span[1] - H]);
+      if (old) continue;
+      (q.doors ??= []).push(nz ? x : z);
       const [u, v] = [x + nx * q.walk, z + nz * q.walk];
       if (nx) s.walk(Math.min(x, u), z - H, Math.max(x, u), z + H);
       else s.walk(x - H, Math.min(z, v), x + H, Math.max(z, v));
@@ -149,7 +158,7 @@ export function ringSite(r: Draws, p: Place, w: number, d: number): Site {
     if (!l.length || !cut) continue;
     // A walk along these fronts to the path.
     const [z, dir] = [l[0]!.z, l[0]!.turn === FACE.road ? -1 : 1];
-    const ends = l.flatMap((q) => (q.width * fit >= 30 ? [q.x - (q.width * fit) / 4, q.x + (q.width * fit) / 4] : [q.x]));
+    const ends = l.flatMap((q) => q.doors ?? []);
     const [lo, hi] = [Math.min(m, ...ends) - H, Math.max(m, ...ends) + H];
     const [u, v] = [z + dir * (deep / 2 + step), z + dir * (deep / 2 + step + 2 * H)];
     s.walk(lo, Math.min(u, v), m - H, Math.max(u, v));
@@ -163,6 +172,7 @@ export function ringSite(r: Draws, p: Place, w: number, d: number): Site {
     if (behind || beside) {
       const z0 = d / 2 - (behind ? cd + pd : cd) / 2;
       s.stand("apartments", p.id + slots.length, m, z0 + cd / 2, FACE.road, { width: L.clubhouse, depth: cd, stories: 1 });
+      s.door(m, z0);
       const px = behind ? m : m + (m > 0 ? -1 : 1) * (L.clubhouse / 2 + pw / 2);
       const pz = behind ? z0 + cd + pd / 2 : z0 + cd - pd / 2;
       s.walk(px - pw / 2, pz - pd / 2, px + pw / 2, pz + pd / 2);
@@ -216,9 +226,9 @@ export function openCourt(r: Draws, p: Place, aisles: number, long: number): Sit
   s.fill("asphalt", x0, L.lawn, x1, end);
   if (one) s.cap(false, end, x0 + DEEP, x0 + DEEP + AISLE, !back);
   // Walks at the heads of the stalls, and behind the lot.
-  if (left) s.walk(x0 - 2 * H, L.lawn, x0, end);
-  if (right) s.walk(x1, L.lawn, x1 + 2 * H, end);
-  if (back) s.walk(left ? x0 - 2 * H : x0, end, right ? x1 + 2 * H : x1, end + 2 * H);
+  if (left) s.heads(x0 - 2 * H, L.lawn, x0, end);
+  if (right) s.heads(x1, L.lawn, x1 + 2 * H, end);
+  if (back) s.heads(left ? x0 - 2 * H : x0, end, right ? x1 + 2 * H : x1, end + 2 * H);
   const near = F.walk - 2 * H;
   const homes = build(
     s,
@@ -257,8 +267,8 @@ export function rowCourt(r: Draws, p: Place, pairs: number, long: number): Site 
     // (The last row goes on across the drive's end.)
     s.rows(true, last ? x0 : xd, x1, b - DEEP / 2, 1, L.taken.flats, { lawn: false, reach: [last ? x0 - L.islandPast : xd, x1 + L.islandPast] });
     s.cap(true, x1, a + DEEP, b - DEEP);
-    s.walk(xd, a - 2 * H, x1, a);
-    s.walk(last ? x0 : xd, b, x1, b + 2 * H);
+    s.heads(xd, a - 2 * H, x1, a);
+    s.heads(last ? x0 : xd, b, x1, b + 2 * H);
     if (last) s.fill("asphalt", x0, L.lawn, xd, b);
     slots.push(...line(r, xd + 4, x1, near, [xd, x1], (x) => ({ x, z: z0 + deep / 2, turn: FACE.back })), ...line(r, last ? x0 : xd + 4, x1, near, [last ? x0 : xd, x1], (x) => ({ x, z: b + F.walk + deep / 2, turn: FACE.road })));
   }

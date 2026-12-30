@@ -2,11 +2,13 @@
  * What sites are made with (Spec 24, Slice D): a piece of land on paper, with X along its front and Z back from it, and the parts every layout uses:
  * rows of stalls with their islands, closed lane ends, walks, buildings, trees. Turned to its road, and mirrored, only at the end.
  */
+import { ENTRY } from "../../config/blockTypes";
 import type { BuildingKind } from "../../config/blockTypes";
-import { PARKING } from "../../config/terrain";
+import { PARKING, STREETS } from "../../config/terrain";
 import { LOTS } from "../../config/towns";
-import { blockToWorld, buildingSpecs, footprint } from "../../core/blocks/layout";
+import { bayCenter, blockToWorld, buildingSpecs, entryPlace, footprint, worldToBlock } from "../../core/blocks/layout";
 import type { BlockSpec } from "../../core/blocks/types";
+import { faceLength, faceTangent, LOCAL_NORMALS } from "../../core/damage/layout";
 import type { DriveLine, Pad, PadKind } from "../../core/terrain/roads";
 import { pickClass } from "../city";
 import type { Draws } from "./draws";
@@ -95,11 +97,93 @@ export class Draft {
     this.fill("concrete", x0, z0, x1, z1, { walk: true });
   }
 
+  /** A walk along the heads of stalls: it ends with the last of them, or where the last path or walk joins it (the user, 2026-12-29). */
+  heads(x0: number, z0: number, x1: number, z1: number): void {
+    this.walk(x0, z0, x1, z1);
+    this.loose.add(this.pads[this.pads.length - 1]!);
+  }
+  private readonly loose = new Set<LotPad>();
+  private trim(): void {
+    const NEAR = 0.05;
+    /** From where to where along x or z, and across it. */
+    const span = (p: LotPad, alongX: boolean) => {
+      const [x, z] = [[p.x - p.half * p.dz, p.x + p.length * p.dx + p.half * p.dz], [p.z - p.half * p.dx, p.z + p.length * p.dz + p.half * p.dx]] as const;
+      return alongX ? { u: x, v: z } : { u: z, v: x };
+    };
+    for (const p of this.loose) {
+      const alongX = p.dx > 0.5;
+      const own = span(p, alongX);
+      let [from, to] = [Infinity, -Infinity];
+      for (const q of this.pads) {
+        if (q === p || !((q.kind === "stalls" && !q.trailers) || q.buses || q.walk)) continue;
+        const o = span(q, alongX);
+        const [a, b] = [Math.max(own.u[0], o.u[0]), Math.min(own.u[1], o.u[1])];
+        const across = Math.min(own.v[1], o.v[1]) - Math.max(own.v[0], o.v[0]);
+        // (Beside it; or another walk straight on from its end.)
+        if (b - a > NEAR ? across < -NEAR : !q.walk || b - a < -NEAR || across < NEAR) continue;
+        from = Math.min(from, a);
+        to = Math.max(to, b);
+      }
+      const at = this.pads.indexOf(p);
+      if (to - from < NEAR) this.pads.splice(at, 1);
+      else this.pads[at] = { ...p, ...(alongX ? { x: from } : { z: from }), length: to - from };
+    }
+    this.loose.clear();
+  }
+
+  /** No curb between an island and the lawn or the next island: there it reaches a hand past the pavement's edge (the user, 2026-12-29). */
+  private curbs(): void {
+    const PAST = LOTS.islandPast;
+    const on = (p: LotPad, x: number, z: number, less: number): boolean => {
+      const [u, v] = [(x - p.x) * p.dx + (z - p.z) * p.dz, (x - p.x) * p.dz - (z - p.z) * p.dx];
+      return u > less && u < p.length - less && Math.abs(v) < p.half - less;
+    };
+    const plain = this.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete");
+    const isles = this.pads.filter((p) => p.kind === "island");
+    for (const p of isles) {
+      const [cx, cz] = [p.x + (p.length / 2) * p.dx, p.z + (p.length / 2) * p.dz];
+      // How far each side goes on: ahead, back, to the left, to the right.
+      const past = [0, 0, 0, 0];
+      ([[p.dx, p.dz, p.length / 2, p.half], [-p.dx, -p.dz, p.length / 2, p.half], [p.dz, -p.dx, p.half, p.length / 2], [-p.dz, p.dx, p.half, p.length / 2]] as const).forEach(([nx, nz, far, reach], k) => {
+        const at = (u: number, v: number) => [cx + u * nx + v * nz, cz + u * nz - v * nx] as const;
+        /** Green beyond the side there, and its curb on pavement? (An edge that is past already has none.) */
+        const bare = (v: number) => {
+          const [x, z] = at(far + 0.2, v);
+          return plain.some((q) => on(q, ...at(far - 0.05, v), 0)) && !(plain.some((q) => on(q, x, z, 0)) && !isles.some((q) => q !== p && on(q, x, z, STREETS.curb)));
+        };
+        const [n, step] = [Math.max(1, Math.ceil((2 * reach) / 0.1)), (2 * reach) / Math.max(1, Math.ceil((2 * reach) / 0.1))];
+        const list = Array.from({ length: n }, (_, m) => bare(-reach + (m + 0.5) * step));
+        // (Its last hand's breadths lie beside what is round the corner.)
+        const corner = Math.min(Math.ceil(0.35 / step), Math.floor((n - 1) / 2));
+        if (list.slice(corner, n - corner).every(Boolean)) past[k] = PAST;
+        else
+          for (let a = 0; a < n; a++) {
+            if (!list[a]) continue;
+            let b = a;
+            while (b < n && list[b]) b++;
+            const [v0, v1] = [-reach + a * step, -reach + b * step];
+            // Only part of it: a piece of its own over that. (One no wider than its own two curbs would be all curb.)
+            if (v1 - v0 > 2 * STREETS.curb) {
+              const [x, z] = at(far - Math.min(1, 2 * far), (v0 + v1) / 2);
+              this.pads.push({ kind: "island", x, z, dx: nx, dz: nz, length: Math.min(1, 2 * far) + PAST, half: (v1 - v0) / 2 });
+            }
+            a = b;
+          }
+      });
+      const [h, t, l, r] = past as [number, number, number, number];
+      if (h + t + l + r === 0) continue;
+      const side = (l - r) / 2;
+      this.pads[this.pads.indexOf(p)] = { ...p, x: p.x - t * p.dx + side * p.dz, z: p.z - t * p.dz - side * p.dx, length: p.length + h + t, half: p.half + (l + r) / 2 };
+    }
+  }
+
   /** A curbed strip across the far end of an aisle along X (`alongX`) or Z that has no other way out; `lawn`: beyond it is lawn, not a walk. */
   cap(alongX: boolean, at: number, from: number, to: number, lawn = true): void {
     const [lo, hi] = [at - LOTS.cap, at + (lawn ? LOTS.islandPast : 0)];
-    if (alongX) this.fill("island", lo, from, hi, to);
-    else this.fill("island", from, lo, to, hi);
+    // (Into the rows' end islands on both sides of it: grass to grass, no curb between.)
+    const [a, b] = [from - LOTS.islandPast, to + LOTS.islandPast];
+    if (alongX) this.fill("island", lo, a, hi, b);
+    else this.fill("island", a, lo, b, hi);
   }
 
   /**
@@ -183,8 +267,57 @@ export class Draft {
     this.blocks.push(...blocks.map((b) => ({ ...b, x: b.x + x, z: b.z + z })));
   }
 
+  /**
+   * An entry door in the wall nearest to (x, z), as close to that as the windows leave room (Spec 22 v1.24). Where it is now: the path goes there. A pair
+   * (`wide`) only where one fits about there. `within`: the only places along the wall (paper X or Z) where a path gets to it.
+   */
+  door(x: number, z: number, wide = false, within: readonly [number, number] = [-Infinity, Infinity]): { x: number; z: number; old?: true } {
+    let [on, face, best] = [this.blocks[0]!, 0, Infinity];
+    for (const b of this.blocks)
+      for (let f = 0; f < 4; f++) {
+        const [l, n, t] = [worldToBlock(b, x, 0, z), LOCAL_NORMALS[f]!, faceTangent(f)];
+        const away = Math.abs(l.x * n.x + l.z * n.z - faceLength(b, f + 1) / 2) + Math.max(0, Math.abs(l.x * t.x + l.z * t.z) - faceLength(b, f) / 2);
+        if (away < best) [on, face, best] = [b, f, away];
+      }
+    const t = faceTangent(face);
+    const at = (near: number, width: number) => {
+      const l = worldToBlock(on, x, 0, z);
+      const { u, glass } = entryPlace(on, face, l.x * t.x + l.z * t.z + near, width);
+      const c = bayCenter(on, { face, u }, 0);
+      const p = blockToWorld(on, c.x, 0, c.z);
+      const v = Math.abs(Math.sin(on.yaw)) > 0.5 === (face % 2 === 1) ? p.z : p.x;
+      return { u, glass, p, width, off: Math.hypot(p.x - x, p.z - z), ok: v >= within[0] - EPS && v <= within[1] + EPS };
+    };
+    const pair = at(0, 2 * ENTRY.width);
+    const tries = wide && pair.ok && pair.off < 1.5 && !(pair.glass && !at(0, ENTRY.width).glass) ? [pair] : [0, 1, -1, 2, -2, 3, -3].map((near) => at(near, ENTRY.width));
+    const is = tries.find((q) => q.ok) ?? tries[0]!;
+    // (One is enough where two would come to about the same place.)
+    const has = on.entries?.find((e) => e.face === face && Math.abs(e.u - is.u) < LOTS.doorsApart);
+    if (has) return { ...blockToWorld(on, bayCenter(on, has, 0).x, 0, bayCenter(on, has, 0).z), old: true };
+    on.entries = [...(on.entries ?? []), { face, u: is.u, width: is.width }];
+    return { x: is.p.x, z: is.p.z };
+  }
+
+  /** And one in the middle of every wall that a walk or sidewalk runs along, where its building has none yet. */
+  private fronts(): void {
+    for (const b of this.blocks) {
+      if (b.entries || !["warehouse", "lowRise", "schoolWing"].includes(b.type)) continue;
+      for (const p of this.pads) {
+        if (!p.walk) continue;
+        const [px, pz] = [[p.x - p.half * p.dz, p.x + p.length * p.dx + p.half * p.dz], [p.z - p.half * p.dx, p.z + p.length * p.dz + p.half * p.dx]] as const;
+        const f = footprint([b]);
+        const [x0, x1, z0, z1] = [Math.max(px[0]!, f.x0), Math.min(px[1]!, f.x1), Math.max(pz[0]!, f.z0), Math.min(pz[1]!, f.z1)];
+        // (It touches the wall along x.)
+        if (x1 - x0 < 3 || Math.abs(z1 - z0) > 0.1) continue;
+        this.door((x0 + x1) / 2, (z0 + z1) / 2, b.type === "schoolWing");
+        break;
+      }
+    }
+  }
+
   /** Trees here and there on its lawns, clear of what there is by now: walls, pavement, walks. */
   green(): void {
+    this.trim();
     const { greenTrees: step, greenClear, greenPaved } = LOTS;
     const { r, w, d } = this;
     const thick = r.in(0.35, 0.8);
@@ -205,15 +338,22 @@ export class Draft {
       }
   }
 
-  /** A way in at x, from the lot's edge `from` m behind the front line. */
+  /** A way in at x, from the lot's edge `from` m behind the front line, of what the lot is there. */
   way(x: number, half: number = LOTS.wayHalf, from: number = LOTS.lawn): void {
-    this.ways.push({ x, z: from, dx: 0, dz: -1, half });
+    const [u, v] = [x, from + 0.5];
+    const on = this.pads.find((p) => (p.kind === "asphalt" || p.kind === "concrete") && !p.walk && Math.abs((u - p.x) * p.dz - (v - p.z) * p.dx) < p.half && (u - p.x) * p.dx + (v - p.z) * p.dz > 0 && (u - p.x) * p.dx + (v - p.z) * p.dz < p.length);
+    if (!on) throw new Error(`a way in at ${x.toFixed(1)} that leads to no pavement`);
+    // (From a little way into the lot, so that no seam shows.)
+    this.ways.push({ x, z: from + LOTS.islandPast, dx: 0, dz: -1, half, lot: on.kind as "asphalt" | "concrete" });
   }
 
   /** Turned to its road, its left and right changed over if `mirror`. */
   at(kind: SiteKind, { x, z, yaw }: Place, mirror: boolean, homes: number, needs: number): Site {
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
     const m = mirror ? -1 : 1;
+    this.trim();
+    this.fronts();
+    this.curbs();
     const put = <T extends { x: number; z: number }>(o: T): T => {
       const p = blockToWorld({ x, z, yaw }, m * o.x, 0, o.z);
       return { ...o, x: p.x, z: p.z };
@@ -226,7 +366,7 @@ export class Draft {
       yaw,
       w: this.w,
       d: this.d,
-      blocks: this.blocks.map((b) => ({ ...put(b), yaw: m * b.yaw + yaw, ...(b.docks ? { docks: m * b.docks } : {}) })),
+      blocks: this.blocks.map((b) => ({ ...put(b), yaw: m * b.yaw + yaw, ...(b.docks ? { docks: m * b.docks } : {}), ...(b.entries ? { entries: b.entries.map((e) => ({ ...e, u: m * e.u, face: m < 0 && e.face % 2 === 0 ? 2 - e.face : e.face })) } : {}) })),
       // (What was left of the way along is right of it then.)
       pads: this.pads.map((p) => ({ ...turn(p), ...(p.spine ? { spine: m * p.spine } : {}) })),
       ways: this.ways.map(turn),
@@ -251,18 +391,19 @@ export function sideLot(s: Draft, x: number, needs: number, taken: Taken, path: 
   rows(end)(s);
   s.fill("asphalt", x0, from, x0 + MODULE, end);
   s.cap(false, end, x0 + DEEP, x0 + DEEP + AISLE);
-  s.walk(x, from, x0, end);
+  s.heads(x, from, x0, end);
   return end;
 }
 
 /** A lot behind buildings, its near edge at `z`, between `a` and `b`: one aisle along the road with a row on both sides, the near one parted by the drive that
- *  comes to it at `way`. As long as `needs` stalls take, about the drive as far as there is land on both sides. How many there are. */
-export function rearLot(s: Draft, way: number, z: number, needs: number, a: number, b: number, taken: Taken): number {
+ *  comes to it at `way`. As long as `needs` stalls take, about the drive as far as there is land on both sides; `walk`: along the
+ *  heads of those before the drive, up to it. How many stalls there are. */
+export function rearLot(s: Draft, way: number, z: number, needs: number, a: number, b: number, taken: Taken, walk = false): number {
   const before = s.stalls;
   const place = (span: number) => Math.min(Math.max(a, way - span / 2), b - span);
   const rows = (from: number, to: number) => (t: Draft) => {
     for (const [u, v] of [[from, way - LOTS.wayHalf], [way + LOTS.wayHalf, to]] as const)
-      if (v - u > 3 * STALL) t.rows(true, u, v, z + DEEP / 2, -1, taken);
+      if (v - u > 3 * STALL) t.rows(true, u, v, z + DEEP / 2, -1, taken, { lawn: !(walk && v < way) });
       else if (v > u) t.fill("island", u, z - LOTS.islandPast, v, z + DEEP);
     t.rows(true, from, to, z + MODULE - DEEP / 2, 1, taken);
   };
@@ -273,5 +414,6 @@ export function rearLot(s: Draft, way: number, z: number, needs: number, a: numb
   s.fill("asphalt", from, z, to, z + MODULE);
   if (way - from > LOTS.wayHalf + 0.5) s.cap(true, from + LOTS.cap - LOTS.islandPast, z + DEEP, z + DEEP + AISLE);
   if (to - way > LOTS.wayHalf + 0.5) s.cap(true, to, z + DEEP, z + DEEP + AISLE);
+  if (walk) s.heads(from, z - 2 * LOTS.pathHalf, way - LOTS.wayHalf, z);
   return s.stalls - before;
 }

@@ -31,7 +31,7 @@ function carLot(s: Draft, x0: number, x1: number, needs: number): number {
   rows(to)(s);
   s.fill("asphalt", x0, L.lawn, to, end);
   s.cap(true, to, L.lawn + DEEP, L.lawn + DEEP + AISLE);
-  s.walk(x0, end, to, end + L.shedWalk);
+  s.heads(x0, end, to, end + L.shedWalk);
   s.way(x0 + L.wayHalf);
   return end;
 }
@@ -110,7 +110,8 @@ export function yardSite(r: Draws, p: Place): Site {
   s.stand("metalBuilding", p.id, x0 - da / 2, za + a / 2, FACE.right, { width: a, depth: da });
   if (both) s.stand("metalBuilding", p.id + 1, x1 - b / 2, end + db / 2, FACE.road, { width: b, depth: db });
   s.fill("concrete", x0, L.lawn, x1, end);
-  s.fill("asphalt", x1, L.lawn, x1 + DEEP, L.lawn + cars);
+  // (The stalls of concrete too: one yard, one color.)
+  s.fill("concrete", x1, L.lawn, x1 + DEEP, L.lawn + cars);
   s.rows(false, L.lawn, L.lawn + cars, x1 + DEEP / 2, 1, L.taken.yards);
   s.way((x0 + x1) / 2 + r.in(-4, 4), L.court.wayHalf);
   s.green();

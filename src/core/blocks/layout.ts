@@ -3,7 +3,7 @@
  * frames. Local frame as Spec 03: X along the front, Z front to back, faces 0:+X, 1:+Z, 2:−X,
  * 3:−Z (the front). Bays line up with the roof cells behind them.
  */
-import { BLOCK_SAMPLE_HEIGHT, BLOCK_SAMPLE_SPACING, BLOCK_TYPES, BUILDING_KINDS } from "../../config/blockTypes";
+import { BLOCK_SAMPLE_HEIGHT, BLOCK_SAMPLE_SPACING, BLOCK_TYPES, BUILDING_KINDS, ENTRY } from "../../config/blockTypes";
 import type { BlockType, BlockTypeId, BuildingKind } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
@@ -183,6 +183,41 @@ function hasDoor(t: BlockType, face: number, k: number, n: number, docks?: numbe
   return false;
 }
 
+/** Has bay k of n on this face glass, if it has no overhead door? `top`: is it in the top story? */
+const hasGlass = (t: BlockType, face: number, k: number, top: boolean): boolean =>
+  (t.glassFaces ?? [3]).includes(face) && (!t.glassTop || top) && t.glassEvery > 0 && k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0);
+
+/**
+ * Where along a face an entry door this wide goes, as near as can be to `u`: in the wall between the windows, or in the middle of a storefront's glass
+ * where that leaves no room (`glass`; Spec 22 v1.24). `u`: as a bay's (m).
+ */
+export function entryPlace(spec: BlockSpec, face: number, u: number, width: number): { u: number; glass: boolean } {
+  const t = BLOCK_TYPES[spec.type];
+  const { nx, nz } = bayCounts(spec);
+  const [n, long] = face % 2 === 0 ? [nz, spec.depth] : [nx, spec.width];
+  const len = long / n;
+  const half = width / 2 + ENTRY.beside;
+  let best = 0;
+  let off = Infinity;
+  const offer = (v: number) => Math.abs(v - u) < off && ((best = v), (off = Math.abs(v - u)));
+  let from = -long / 2;
+  const glass: number[] = [];
+  for (let k = 0; k <= n; k++) {
+    // The wall up to this bay's opening, or to the corner.
+    const at = (k + 0.5 - n / 2) * len;
+    const door = k < n && hasDoor(t, face, k, n, spec.docks);
+    const open = k === n ? 0 : door ? t.door.width : hasGlass(t, face, k, (spec.stories ?? 1) === 1) ? glassWidth(t, face, true, len) : 0;
+    if (k < n && !open) continue;
+    const to = k === n ? long / 2 : at - open / 2;
+    if (to - from >= 2 * half) offer(Math.max(from + half, Math.min(to - half, u)));
+    if (k < n && !door) glass.push(at);
+    from = at + open / 2;
+  }
+  const none = off === Infinity;
+  if (none) glass.forEach(offer);
+  return { u: best, glass: none };
+}
+
 /** The glass a bay has: a storefront's on the ground story's front, where the type has one. */
 export const glassOf = (t: BlockType, face: number, ground: boolean): { width: number; height: number; sill?: number } => (t.shopFront && ground && face === 3 ? t.shopFront : t.glass);
 /** Its width in a bay this long (m): a curtain wall's runs nearly from column to column. */
@@ -260,7 +295,6 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   const lid = nx * nz;
   const firstOf = [0, nz, nz + nx, 2 * nz + nx];
   const countOf = [nz, nx, nz, nx];
-  const glassFaces = t.glassFaces ?? [3];
   for (let story = 0; story < stories; story++) for (let face = 0; face < 4; face++) {
     const n = countOf[face]!;
     const ground = story === stories - 1;
@@ -271,7 +305,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       const ix = face === 0 ? nx - 1 : face === 2 ? 0 : face === 3 ? k : nx - 1 - k;
       const iz = face === 1 ? nz - 1 : face === 3 ? 0 : face === 0 ? k : nz - 1 - k;
       const door = ground && hasDoor(t, face, k, n, spec.docks);
-      const glass = !door && glassFaces.includes(face) && (!t.glassTop || story === 0) && t.glassEvery > 0 && k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0);
+      const glass = !door && hasGlass(t, face, k, story === 0);
       const braces: number[] = [];
       if (len / 2 <= h) {
         if (k === 0) braces.push(story * ring + firstOf[(face + 3) % 4]! + countOf[(face + 3) % 4]! - 1);

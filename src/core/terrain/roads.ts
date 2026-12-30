@@ -34,6 +34,8 @@ export interface DriveLine {
   /** The walk to the front door, whose middle lies `off` m to the left of the drive's, looking out: straight to the street, or along the
    *  wall to the drive. */
   readonly walk?: { readonly off: number; readonly straight: boolean };
+  /** A lot's way in: of what the lot is there. */
+  readonly lot?: "asphalt" | "concrete";
 }
 
 /** A straight strip of a lot (Spec 24, Slice D): from the middle of one end along (dx, dz), so long and half as wide (m). Plain ones of a lot don't
@@ -72,7 +74,7 @@ export interface RoadNet {
    */
   readonly pieces: Float64Array;
   /** The driveways, 8 numbers each: the door's middle, the way out, length, half-width; then its walk: how far left of it the front door is
-   *  (0: no walk), and the walk's length to the street (0: it runs to the drive). Before them the strips of lots: the same first five, half the
+   *  (0: no walk), and the walk's length to the street (0: it runs to the drive); a lot's way in has 1 there if it is of asphalt, 2 if of concrete. Before them the strips of lots: the same first five, half the
    *  width with a minus, what it is (`PAD`), and where the line lies that its stalls face; plain ones first. */
   readonly drives: Float64Array;
   /** The lookup's first corner (m) and its cells. */
@@ -331,8 +333,9 @@ export function onRoadStall(n: RoadNet, x: number, z: number): boolean {
   return false;
 }
 
-function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number): boolean {
-  if (d < -margin) return false;
+/** …and of what it is; the same as in the shader. */
+function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number): "drive" | "lot" | null {
+  if (d < -margin) return null;
   const from = n.cells[c]! + n.cells[c + 1]!;
   const to = from + n.cells[c + 2]!;
   for (let k = from; k < to; k++) {
@@ -343,16 +346,16 @@ function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margi
     const s = ux * dx + uz * dz;
     const v = ux * dz - uz * dx;
     const half = n.drives[q + 5]!;
-    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return true;
-    if (onWalk(n, q, s, v, margin)) return true;
+    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return n.drives[q + 6] === 0 && n.drives[q + 7] === 1 ? "lot" : "drive";
+    if (onWalk(n, q, s, v, margin)) return "drive";
   }
-  return false;
+  return null;
 }
 
 /** Is (x, z) on a driveway or front walk (from the curb face in), or within `margin` m of one? */
 export function onRoadDrive(n: RoadNet, x: number, z: number, margin = 0): boolean {
   const c = cellAt(n, x, z);
-  return c >= 0 && onDriveIn(n, c, x, z, nearest(n, c, x, z), margin);
+  return c >= 0 && onDriveIn(n, c, x, z, nearest(n, c, x, z), margin) !== null;
 }
 
 /** What is paved at (x, z), or null: exactly what is drawn there. */
@@ -363,7 +366,8 @@ export function roadSurface(n: RoadNet, x: number, z: number): Surface | null {
   const curb = d < NO_STREET && ROAD_CLASSES[CLASS_IDS[found]!].curb;
   if (d <= (curb ? -STREETS.gutter : 0)) return "asphalt";
   if (d <= 0) return "gutter";
-  if (onDriveIn(n, c, x, z, d, 0)) return "drive";
+  const way = onDriveIn(n, c, x, z, d, 0);
+  if (way) return way;
   const lot = padIn(n, c, x, z, 0);
   if (lot && lot !== "island") return lot === "asphalt" ? "lot" : lot === "pool" ? "pool" : "drive";
   return curb && d <= STREETS.curb ? "curb" : null;
@@ -481,7 +485,7 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   };
   drives.forEach((v, k) => {
     const w = v.walk;
-    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : 0], (pads.length + k) * DRIVE);
+    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : !w && v.lot ? (v.lot === "asphalt" ? 1 : 2) : 0], (pads.length + k) * DRIVE);
   });
   return lines.length ? gridded(pieces, lines, bare) : bare;
 }
