@@ -1,6 +1,6 @@
 # Spec 25 — Farm Buildings
 
-Status: Draft (v0.4) — Phase 16, slice E. **Approved so far:** barns and machine sheds, grain bins and tower silos (types, damage tables, model, weights, strengths, cost, and FARM-02 to FARM-07 as far as they speak of them). The farmstead's layout is still a draft. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
+Status: Draft (v0.5) — Phase 16, slice E. **Approved so far:** barns and machine sheds, grain bins and tower silos (types, damage tables, model, weights, strengths, cost, and FARM-02 to FARM-07 as far as they speak of them). The farmstead's layout is still a draft. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
 
 ## Purpose
 
@@ -181,13 +181,20 @@ Concrete staves held by hoops. The cap goes first, then the empty part from the 
 
 ### The farmstead
 
-A house (Spec 03), one or two barns, none to five bins in a row, a grove on the north and west (Spec 15), a gravel yard and a drive to the country road, a pickup or two (Spec 23). One farm for every 1.9 to 3.3 km² (Spec 24).
+A house (Spec 03), one or two barns, none to five bins in a row, a tower silo on a few, a windbreak on the north and west (Spec 15), a gravel yard and a lane to the country road, a pickup or two (Spec 23). One farm for every 1.9 to 3.3 km². Where each stands is in Spec 24 (Slice D); what each is:
+
+- **Barns:** 60% of the barns behind the yard are timber barns, the rest machine sheds; two farms in three have a second beside the yard *(look)*. In their type's own sizes, the large door toward the yard: a timber barn's in its end, a shed's in its long side or its end.
+- **Bins:** 4.6 to 11 m across, half the farms with small ones (up to 7.6 m), about as in Iowa's survey (307 of 717 up to 7.6 m, 330 from there to 15). **Over 9.1 m a bin is the stiffened commercial type**, whose sizes those are; the rest are farm bins. The walls of a row are as high as each other, within their types' limits.
+- **Tower silos:** on one farm in twelve *(estimate)*, 1.5 m behind the far end of a timber barn, where the cattle were fed; one in five of those has two, side by side. No count by farm was found. In 1914 Kansas had a sixth of Wisconsin's silos; in 2011 the country had 130,515 towers for about 2.1 million farms, six in a hundred, most of them in dairy country. But they are still there long after the cattle, and a farmstead today stands for several of that time.
+- Their numbers, seeds, fill and bolts come from a stream of their own, so every farm's house, yard, barns and bins stand where slice D put them. Only the windbreak behind a silo lies farther back.
+
+**In tiles that haven't joined** they are drawn as they stand, from the same faces and with the same paint as after joining, so nothing changes when a tile joins; far away each is one box (Spec 24, Slice C).
 
 ## Acceptance criteria
 
 Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over every type.
 
-- **FARM-01**: Layout is deterministic; no farm building overlaps another, a tree's trunk or a road.
+- **FARM-01**: Layout is deterministic; no farm building overlaps another, a tree's trunk or a road. One farm in 9 to 16 has a tower silo, each behind a timber barn; bins over 9.1 m across are the commercial type; every size is one its type allows.
 - **FARM-02**: A barn's DOD follows DI 1's table for every part state tested; a bin's and a silo's follow C-5's. DOD never falls.
 - **FARM-03**: Wind pressure on a bin's wall and cone roof matches the chosen published coefficients all the way round.
 - **FARM-04**: A bin comes loose exactly when overturning and uplift beat bolts and weight; a full one never does in any wind the sim can make.
@@ -225,6 +232,9 @@ Each pair gets a direct test of about a second when both exist: ground without a
 12. A bin folds in one step (v0.4) at an energy, as a mobile home breaks up: nothing published says at which.
 13. The roof's strength is the engineering value and only the bolts are fitted to the table's second row (v0.4). Fitted together, every bin lost its roof first, and without that lift stood to 150 mph, against what the derecho showed.
 14. Rolling resistance (v0.4) belongs to round bodies alone: boxes stop by friction. Surveyed bins went 37–457 m, which the check on the way holds them to.
+15. A tower silo on one farm in twelve, at a timber barn (v0.5): an estimate between Kansas's few and dairy country's many. Placed behind the barn it moves nothing else on the farm.
+16. The commercial type begins where the farm type's published sizes end (v0.5), so size alone decides, and a farm's largest bins are its strongest, as in the survey.
+17. Bins in tiles not joined are triangles like the joined ones (v0.5), not simpler shapes: a change of looks when the storm comes near would be seen, and only a few near tiles have any.
 
 ## Simplifications / out of scope
 
@@ -272,6 +282,7 @@ Read for this draft: the parts used of the two scales, the case study whole, and
 
 ## Changelog
 
+- v0.5 (2026-12-30, Phase 16 slice E): the farmstead settled and approved: which farms have a silo, which bins are commercial, how they are drawn before their tile joins (FARM-01; decisions 15 to 17). The user liked the bins and the silo.
 - v0.4 (2026-12-30, Phase 16 slice E): grain bins and tower silos settled and approved: the round family, its shape, the bins' buckling, lift, bolts and rolling, the silo's three parts, sizes, weights, strengths, how full they are. The user liked the barns' look and breakup.
 - v0.3 (2026-12-30, Phase 16 slice E): barns and machine sheds settled and approved: two types of Spec 22's box family, their parts, weights, strengths, DOD rules and cost. Bins, silos and the farmstead stay a draft.
 - v0.2 (2026-12-28, Phase 16 slice A): "Still to find" is replaced by what was found, and by what wasn't. Nothing in the model changed; a bin that has lost its roof now has figures for how much sooner its wall gives. Still a draft.

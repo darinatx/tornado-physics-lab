@@ -31,7 +31,7 @@ export async function townCostOf(o: TownCost): Promise<SceneResult> {
       if (Math.max(Math.abs(i - c.i), Math.abs(j - c.j)) <= n) return real(i, j);
       const k = `${i},${j}`;
       const t = real(i, j);
-      return bare.get(k) ?? bare.set(k, { ...t, homes: [], blocks: [], sheds: [], trees: [], poles: [], cars: [] }).get(k)!;
+      return bare.get(k) ?? bare.set(k, { ...t, homes: [], blocks: [], trees: [], poles: [], cars: [] }).get(k)!;
     };
   }
   const params = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, tUp: 0, tMature: 600, tRope: 0, heading: o.heading };

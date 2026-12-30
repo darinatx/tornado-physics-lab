@@ -14,7 +14,7 @@ import { parkSite } from "./sitePark";
 import { rearShed, sideShed, yardSite } from "./siteSheds";
 import { cornerShop, mainStreetSite, shopsSite, storeSite } from "./siteStores";
 
-export type { LotPad, Place, Shed, Site, SiteKind } from "./siteDraft";
+export type { LotPad, Place, Site, SiteKind } from "./siteDraft";
 export { churchSite, cornerShop, fireSite, hallSite, mainStreetSite, openCourt, parkSite, rearShed, ringSite, rowCourt, schoolSite, shopsSite, sideShed, storeSite, yardSite };
 
 /** One of each layout there is, with sizes of its own. */

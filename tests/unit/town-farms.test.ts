@@ -1,8 +1,10 @@
-/** Spec 24, Slice D: farmsteads round 20 small towns and on 20 rural maps. */
+/** Spec 24, Slice D, and Spec 25: farmsteads round 20 small towns and on 20 rural maps. */
 import { describe, expect, test } from "vitest";
+import { BLOCK_TYPES } from "../../src/config/blockTypes";
 import { FARMS } from "../../src/config/farms";
 import { TILE, TOWN_ROADS, USE } from "../../src/config/towns";
 import { Farms } from "../../src/sim/towns/farms";
+import { blockWallColor } from "../../src/core/blocks/pieces";
 import { planTown } from "../../src/sim/towns/plan";
 import { siteCorners } from "../../src/sim/towns/sites";
 import type { Site } from "../../src/sim/towns/sites";
@@ -28,38 +30,72 @@ const TOWNS = (["small", "rural"] as const).flatMap((type) =>
 describe("Spec 24 — farmsteads", () => {
   test("TOWN-58: a farmstead spoiled on purpose is found out", () => {
     const { p, farms } = TOWNS[0]!;
-    const { s } = farms.find((f) => f.s.sheds!.length > 3 && f.s.sheds!.some((b) => b.kind === "bin"))!;
+    const { s } = farms.find((f) => ["barn", "farmBin", "towerSilo"].every((type) => f.s.blocks.some((b) => b.type === type)))!;
     const say = (o: Partial<Site>, cars: Parameters<typeof farmFaults>[2] = []) => farmFaults({ ...s, ...o }, p.number, cars).join("; ");
     expect(say({})).toBe("");
-    const [house, barn, bin] = [s.house!, s.sheds![0]!, s.sheds!.find((b) => b.kind === "bin")!];
-    const change = (b: typeof barn, by: Partial<typeof barn>) => say({ sheds: s.sheds!.map((o) => (o === b ? { ...o, ...by } : o)) });
-    expect(change(barn, { x: house.x, z: house.z })).toMatch(/house on (barn|machine)/);
+    const [house, barn, bin, silo] = [s.house!, s.blocks[0]!, s.blocks.find((b) => b.type === "farmBin")!, s.blocks.find((b) => b.type === "towerSilo")!];
+    const change = (b: typeof barn, by: Partial<typeof barn>) => say({ blocks: s.blocks.map((o) => (o === b ? { ...o, ...by } : o)) });
+    expect(change(barn, { x: house.x, z: house.z })).toMatch(/house on barn/);
     expect(change(barn, { yaw: barn.yaw + Math.PI })).toMatch(/away from the gravel/);
-    expect(change(bin, { x: bin.x + 200 })).toMatch(/bin away from the gravel/);
+    expect(change(bin, { x: bin.x + 200 })).toMatch(/farmBin away from the gravel/);
+    expect(change(silo, { x: silo.x + 200 })).toMatch(/a silo by itself/);
     expect(say({ trees: [{ x: house.x, z: house.z }] })).toMatch(/a tree in the house/);
     expect(say({ ways: [] })).toMatch(/no lane to the road/);
     expect(say({ pads: s.pads.filter((q) => !q.walk) })).toMatch(/no walk at the front door/);
     expect(say({ house: { ...house, yaw: house.yaw + Math.PI } })).toMatch(/no drive at the garage/);
     const car = lotVehicles(3, { blocks: [], pads: [{ ...s.pads.find((q) => q.car)!, car: 1 }] })[0]!;
-    expect(say({}, [{ ...car, x: barn.x, z: barn.z }])).toMatch(/in the (barn|machine)/);
+    expect(say({}, [{ ...car, x: barn.x, z: barn.z }])).toMatch(/in the barn/);
   });
 
   test("TOWN-58: on 40 maps each farmstead has a house, a barn and a gravel yard with a lane to its country road, every large door opens onto gravel, a walk leads to the front door, and nothing stands in anything else", () => {
-    let [n, sheds, bins] = [0, 0, 0];
+    let [n, barns, bins] = [0, 0, 0];
     for (const { type, p, farms } of TOWNS)
       for (const { i, j, s } of farms) {
         const cars = lotVehicles(i * 1000 + j, s);
         expect(farmFaults(s, p.number, cars), `${type} ${p.number} tile ${i}, ${j}`).toEqual([]);
         n++;
-        sheds += s.sheds!.filter((b) => b.kind !== "bin").length;
-        bins += s.sheds!.filter((b) => b.kind === "bin").length;
-        expect(s.sheds!.some((b) => b.kind !== "bin")).toBe(true);
+        barns += s.blocks.filter((b) => b.gate).length;
+        bins += s.blocks.filter((b) => b.type.endsWith("Bin")).length;
+        expect(s.blocks.some((b) => b.gate)).toBe(true);
         expect(s.w).toBeLessThan(FARMS.wide);
       }
     expect(n).toBeGreaterThan(5000);
-    expect(sheds / n).toBeLessThan(2);
+    expect(barns / n).toBeLessThan(2);
     expect(bins / n).toBeGreaterThan(1);
     expect(bins / n).toBeLessThan(5);
+  });
+
+  test("FARM-01: every barn, bin and silo of 40 maps has a size its type allows and a number of its own; bins over 9.1 m across are the commercial type; one farm in 9 to 16 has a silo, at a timber barn, and barns come in every color", () => {
+    let [n, silos] = [0, 0];
+    const colors = new Set<number>();
+    for (const { type, p, t, farms } of TOWNS)
+      for (const { i, j, s } of farms) {
+        const at = `${type} ${p.number} tile ${i}, ${j}`;
+        n++;
+        silos += s.blocks.some((b) => b.type === "towerSilo") ? 1 : 0;
+        const ids = [s.house!.id, ...t.sitesOf!(i, j).flatMap((o) => o.blocks.map((b) => b.id))];
+        expect(new Set(ids).size, at).toBe(ids.length);
+        for (const id of ids) expect(Math.floor(id / 1000), at).toBe(i + j * t.nx);
+        for (const b of s.blocks) {
+          const k = BLOCK_TYPES[b.type];
+          expect(b.width, at).toBeGreaterThanOrEqual(k.width[0]);
+          expect(b.width, at).toBeLessThanOrEqual(k.width[1]);
+          if (b.type === "barn") colors.add(blockWallColor(b));
+          if (!k.round) {
+            expect(b.depth, at).toBeGreaterThanOrEqual(k.depth[0]);
+            expect(b.depth, at).toBeLessThanOrEqual(k.depth[1]);
+            continue;
+          }
+          expect(b.depth, at).toBe(b.width);
+          if (k.round.kind === "silo") continue;
+          expect(b.type, at).toBe(b.width > 9.1 ? "commercialBin" : "farmBin");
+          expect(b.wall!, at).toBeGreaterThanOrEqual(Math.min(k.round.wall![0], k.round.tall! * b.width) - 1e-9);
+          expect(b.wall!, at).toBeLessThanOrEqual(k.round.wall![1]);
+        }
+      }
+    expect(n / silos).toBeGreaterThan(9);
+    expect(n / silos).toBeLessThan(16);
+    expect(colors.size).toBe(3);
   });
 
   test("TOWN-58: a farm for every 1.9 to 3.3 km² of country, each on open land along a country road, whole in its tile, with no built-up land beside it", () => {
@@ -84,7 +120,7 @@ describe("Spec 24 — farmsteads", () => {
     }
   });
 
-  test("TOWN-58: laid out with its tile: its lane reaches the road, its house is a home of the storm's, its barns and bins are only drawn, and its ground isn't a field", () => {
+  test("TOWN-58: laid out with its tile: its lane reaches the road, its house is a home of the storm's and its barns, bins and silos are its buildings, and its ground isn't a field", () => {
     for (const type of ["small", "rural"] as const) {
       const w = new WholeTown(`${type}:3`);
       const { t, farms } = TOWNS.find((o) => o.type === type && o.p.number === 3)!;
@@ -95,12 +131,11 @@ describe("Spec 24 — farmsteads", () => {
         expect(tile.homes.length).toBe(1);
         expect(tile.homes[0]!.x).toBeCloseTo(s.house!.x - w.dx, 6);
         expect(tile.homes[0]!.id).toBe((i + j * w.n) * 1000);
-        expect(tile.blocks.length).toBe(0);
-        expect(tile.sheds.length).toBe(s.sheds!.length);
+        expect(tile.blocks.map((b) => b.id)).toEqual(s.blocks.map((b) => b.id));
         expect(tile.trees.length).toBeGreaterThan(3);
         // (Grass round its yard, mowed at the house.)
         expect(w.kindAt(s.house!.x - w.dx, s.house!.z - w.dz)).toBe("lawn");
-        for (const o of s.sheds!) expect(["pasture", "lawn"]).toContain(w.kindAt(o.x - w.dx, o.z - w.dz));
+        for (const o of s.blocks) expect(["pasture", "lawn"]).toContain(w.kindAt(o.x - w.dx, o.z - w.dz));
       }
     }
   });

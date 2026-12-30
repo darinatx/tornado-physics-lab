@@ -21,7 +21,6 @@ import { VehicleYard } from "../sim/vehicles";
 import type { World } from "../sim/world";
 import type { Eye } from "./farShapes";
 import { createBlockLayer } from "./blocks";
-import { farmShapes } from "./farms";
 import { GroundColors } from "./groundLook";
 import { createHouseLayer } from "./houses";
 import { createPoleLayer } from "./poles";
@@ -128,13 +127,11 @@ function prototypes(): Map<string, { geometry: THREE.BufferGeometry; material: T
   poles.sync(new PoleStand([makePole({ id: 0, line: 0, k: 0, x: 0, z: 0, cls: 5, way: [1, 0, 0, 0] }, rng)]), 0, false, 1080);
   const cars = createVehicleLayer();
   const kinds = Object.keys(VEHICLES) as VehicleKind[];
-  // (A church has every shape there is.)
+  // (A church has every shape there is, but for the bins'.)
   const typed = createBlockLayer();
-  typed.sync(createBlocks(buildingSpecs("church", 0, rng)), false);
+  typed.sync(createBlocks([...buildingSpecs("church", 0, rng), ...buildingSpecs("farmBin", 9, rng)]), false);
   cars.sync(new VehicleYard(kinds.map((kind, id) => ({ id, kind, place: "curb", x: 0, z: 0, y: 0, yaw: 0, color: 0, grip: 0 })), null), { x: 1e6, y: 0, z: 1e6 }, false);
-  const farm = new THREE.MeshLambertMaterial();
-  const farms = [...farmShapes()].map(([name, geometry]) => [name, { geometry, material: farm }] as const);
-  return new Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material }>([...farms, ...[houses, trees, poles, cars, typed].flatMap((l) => (l.group.children as THREE.Mesh[]).map((o) => [o.name, { geometry: o.geometry, material: o.material as THREE.Material }] as const))]);
+  return new Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material }>([...[houses, trees, poles, cars, typed].flatMap((l) => (l.group.children as THREE.Mesh[]).map((o) => [o.name, { geometry: o.geometry, material: o.material as THREE.Material }] as const))]);
 }
 
 export interface TownViewStats {
@@ -378,9 +375,10 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       roads.ground(p.i, p.j, true);
     }
     let size = 0;
-    const own = (data: Float32Array, n: number, keep = false) => {
+    const own = (data: Float32Array, n: number, keep = false, corners = false): THREE.InstancedInterleavedBuffer => {
       size += data.byteLength;
-      const a = new THREE.InstancedInterleavedBuffer(data, n);
+      // (Corners go one after the other, not one an instance.)
+      const a = (corners ? new THREE.InterleavedBuffer(data, n) : new THREE.InstancedInterleavedBuffer(data, n)) as THREE.InstancedInterleavedBuffer;
       if (keep) return a;
       // (Left out of three.js's types.)
       (a as unknown as { onUpload(f: () => void): void }).onUpload(gone);
@@ -397,7 +395,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
         // (A home can be taken out later.)
         matrices: of.matrices && own(of.matrices, 16, !!of.homes),
         colors: of.colors && own(of.colors, 3),
-        more: of.more.map((m) => ({ name: m.name, buffer: own(m.data, m.size) })),
+        more: of.more.map((m) => ({ name: m.name, buffer: own(m.data, m.size, false, of.corners) })),
       };
     });
     // (The numbers are the buffers' now.)
@@ -416,10 +414,13 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       const from = (b: THREE.InstancedInterleavedBuffer) => new THREE.InterleavedBufferAttribute(b, b.stride, p.from[cell]! * b.stride);
       const shape = near ? p.near! : p.geometry;
       // (A geometry of its own, though its shape is shared: else every tile's draw would bind all buffers anew.)
-      const geo = p.matrices ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
-      geo.index = shape.index;
-      for (const [name, a] of Object.entries(shape.attributes)) if (!p.more.some((m) => m.name === name)) geo.setAttribute(name, a);
+      const geo = p.matrices || p.of.corners ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
+      if (!p.of.corners) {
+        geo.index = shape.index;
+        for (const [name, a] of Object.entries(shape.attributes)) if (!p.more.some((m) => m.name === name)) geo.setAttribute(name, a);
+      }
       for (const m of p.more) geo.setAttribute(m.name, from(m.buffer));
+      if (p.of.corners) return { mesh: add(o.group, new THREE.Mesh(geo, p.material), around), of: p };
       if (!p.matrices) {
         // (The wires' shader takes places in the world, whatever group they are in.)
         return { mesh: add(o.group, new THREE.Mesh(geo, p.material), around), of: p };
@@ -438,6 +439,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       for (const { mesh, of } of at.get(a)!) {
         const n = of.from[b]! - of.from[a]!;
         if (mesh instanceof THREE.InstancedMesh) mesh.count = n;
+        else if ((of as { of?: PartPack }).of?.corners) mesh.geometry.setDrawRange(0, n);
         else (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
         mesh.visible = n > 0;
       }

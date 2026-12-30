@@ -16,22 +16,6 @@ import type { Draws } from "./draws";
 
 export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park" | "farm";
 
-/** A barn, a machine shed or a steel bin on a farmstead: only drawn, until Slice E makes it a building that can be damaged. Its ridge runs along its own X (`width`); a bin is as wide as
- *  deep. `wall`: to the eaves, `rise`: from there to the ridge or the tip; `door`: in its front (3) or its end toward +X (0). */
-export interface Shed {
-  kind: "barn" | "machine" | "bin";
-  x: number;
-  z: number;
-  yaw: number;
-  width: number;
-  depth: number;
-  wall: number;
-  rise: number;
-  color: number;
-  roof: number;
-  door?: { face: 0 | 3; width: number; height: number };
-}
-
 /** A strip of a lot; stalls with who parks there: how many of them are taken at the building's end of the lot and at the far one, and whether by
  *  trailers. */
 export interface LotPad extends Pad {
@@ -70,9 +54,8 @@ export interface Site {
   trees: { x: number; z: number }[];
   /** Where cars stand at the road's own curb. */
   curbside?: CurbRow[];
-  /** A farmstead's house and what else stands there. */
+  /** A farmstead's house. */
   house?: HouseSpec;
-  sheds?: Shed[];
   /** Homes in it, and the stalls it needs by the table in Spec 24. */
   homes: number;
   needs: number;

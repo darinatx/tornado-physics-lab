@@ -63,6 +63,6 @@ export class Farms {
   of(i: number, j: number, id: number): Site | null {
     const at = this.places.get((j * this.p.n) / this.p.q + i);
     if (!at) return null;
-    return farmSite(draws(this.p.number, FOR.sites, 98, i, j), { ...at, id }, (b) => doorsOf(b, homeStream(this.t.number, b.id)));
+    return farmSite(draws(this.p.number, FOR.sites, 98, i, j), draws(this.p.number, FOR.sites, 97, i, j), { ...at, id }, (b) => doorsOf(b, homeStream(this.t.number, b.id)));
   }
 }

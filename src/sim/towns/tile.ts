@@ -342,7 +342,7 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls }))), ...crossings.flatMap((c) => c.stretches)], [...corners, ...crossings.flatMap((c) => c.corners)], [...homes.map((h) => h.drive), ...sites.flatMap((s) => s.ways)], sites.flatMap((s) => s.pads));
   const walls: Walls = new Places(30);
   for (const h of homes) walls.add(h);
-  for (const s of sites) for (const b of [...s.blocks, ...(s.house ? [s.house] : []), ...(s.sheds ?? [])]) for (const q of inPieces(b)) walls.add({ x: q.x, z: q.z, spec: q });
+  for (const s of sites) for (const b of [...s.blocks, ...(s.house ? [s.house] : [])]) for (const q of inPieces(b)) walls.add({ x: q.x, z: q.z, spec: q });
   const ground = p.land ? layGround(p.land, p, i, j, { homes: [...homes.map((h) => h.spec), ...sites.flatMap((s) => s.house ?? [])], sites, net }) : null;
   const trees = treesOf(p, i, j, streets, homes, sites, walls, net, ground);
   const cars = carsOf(p, i, j, streets, homes, net);

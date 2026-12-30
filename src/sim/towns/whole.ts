@@ -18,7 +18,6 @@ import { example } from "./example";
 import type { GeneratedId, TownPlace } from "./townId";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
-import type { Shed } from "./sites";
 import { homeStream } from "./home";
 import { TownNames } from "./names";
 import { layTile } from "./tile";
@@ -33,8 +32,6 @@ export interface TownTile {
   homes: HouseSpec[];
   /** Typed buildings (Spec 22). */
   blocks: BlockSpec[];
-  /** Barns and bins: only drawn (Spec 24, Slice D). */
-  sheds: Shed[];
   trees: TreeSpec[];
   poles: PoleSpec[];
   cars: VehicleSpec[];
@@ -192,7 +189,6 @@ export class WholeTown implements RoadMap, Land {
       j,
       homes: [...t.homes.map((h) => h.spec), ...t.sites.flatMap((s) => s.house ?? [])].map(move),
       blocks: t.sites.flatMap((s) => s.blocks).map(move),
-      sheds: t.sites.flatMap((s) => s.sheds ?? []).map(move),
       trees: t.trees.map(move),
       poles: t.poles.map((p) => (p.stay ? { ...move(p), stay: { ...p.stay, x: p.stay.x - dx, z: p.stay.z - dz } } : move(p))),
       cars: t.cars.map(move),

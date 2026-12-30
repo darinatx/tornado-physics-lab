@@ -21,15 +21,13 @@ export const FARMS = {
   far: [12, 18],
   /** From the yard's edge to a building at it. */
   edge: 0.6,
-  /** How many have a second barn, and how many of the first are old barns rather than machine sheds (look). */
+  /** How many have a second barn, and how many of the first are timber barns rather than machine sheds (look). */
   second: 0.65,
   old: 0.6,
-  /** An old barn: along its ridge, across, walls, the roof's rise. At most the 232 m² (2,500 sq ft) of the EF scale's first damage indicator. */
-  barn: { long: [13, 18], across: [9.5, 12.5], wall: [4, 4.5], pitch: 0.75, door: [3.6, 3.7] },
-  /** A post-frame machine shed: the same; a low roof (3 or 4 in 12), a wide door. */
-  machine: { long: [15, 19], across: [10, 12.2], wall: [3.7, 4.5], pitch: 0.3, door: [6, 3.5] },
-  /** Steel bins: how many, across (307 of 717 in Iowa were up to 25 ft, 330 between 25 and 50: Troulis et al. 2022), rings of 44 in to a wall, the roof's slope (30°), and the gap between two. */
-  bins: { count: [0, 5], small: [4.6, 7.6], large: [7.6, 11], share: 0.5, ring: 1.12, rings: [4, 8], slope: 0.577, gap: 1.2 },
+  /** Steel bins (Spec 25): how many, across (307 of 717 in Iowa were up to 25 ft, 330 between 25 and 50: Troulis et al. 2022), rings of 44 in to a wall, the gap between two, and the width from which one is the commercial type. */
+  bins: { count: [0, 5], small: [4.6, 7.6], large: [7.6, 11], share: 0.5, ring: 1.12, rings: [4, 8], gap: 1.2, commercial: 9.1 },
+  /** Tower silos behind a timber barn's far end (Spec 25): the share of such barns with one, so that one farm in twelve has (estimate), how many of those have two, and the gap to the barn and between two. */
+  silo: { share: 0.139, second: 0.2, gap: 1.5 },
   /** The windbreak on the north and west sides: rows, from what stands there to the first, between two rows, and along one (Spec 15). */
   belt: { rows: 2, clear: 10, between: 6, along: 6.5, missing: 0.12 },
   /** Trees on the lawn round the house: how many are tried, and how far apart they stand. */

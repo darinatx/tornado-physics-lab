@@ -26,6 +26,8 @@ export interface RoundTriangles {
   readonly color: number[];
 }
 
+/** Their mesh's name. */
+export const ROUND_MESH = "typed-round";
 /** Corners one can need at most. */
 export const ROUND_CORNERS = 900;
 /** The pad's edge past the wall and its top (m), and a heap left on it: how far out (of the radius) and how high (of that; both estimates: loose grain rests at about 25°, silage steeper but slumped). */
@@ -178,7 +180,7 @@ export class RoundMesh {
     const g = new THREE.BufferGeometry();
     for (const name of ["position", "normal", "aSkin", "color"]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(this.slot.size * ROUND_CORNERS * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.mesh = new THREE.Mesh(g, this.material);
-    this.mesh.name = "typed-round";
+    this.mesh.name = ROUND_MESH;
     // (A loose one goes anywhere.)
     this.mesh.frustumCulled = false;
     group.add(this.mesh);
