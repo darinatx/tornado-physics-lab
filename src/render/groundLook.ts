@@ -149,12 +149,13 @@ vec3 groundTint(vec2 w, vec2 rel, vec4 has, float away, vec3 base) {
   vec2 dx = dFdx(rel);
   vec2 dy = dFdy(rel);
   float p = max(length(dx), length(dy));
+  float thin = min(length(dx), length(dy));
   // Patches of many sizes, each gone where a pixel is larger.
   // (Each turned its own way, and the smallest only near the eye: else one sees them repeat.)
   vec2 broad = texture2D(groundNoise, w / 2900.0).rg - 0.5;
   vec2 mid = texture2D(groundNoise, mat2(0.8, 0.6, -0.6, 0.8) * w / 410.0 + 0.37).rg - 0.5;
   vec2 fine = texture2D(groundNoise, mat2(0.28, 0.96, -0.96, 0.28) * w / 67.0 + 0.71).rg - 0.5;
-  vec2 grain = (1.0 - smoothstep(0.05, 0.28, p)) * (texture2D(groundNoise, mat2(-0.6, 0.8, -0.8, -0.6) * w / 7.3 + 0.13).rg - 0.5);
+  vec2 grain = (1.0 - smoothstep(0.03, 0.2, thin)) * (texture2D(groundNoise, mat2(-0.6, 0.8, -0.8, -0.6) * w / 5.3 + 0.13).rg - 0.5);
   vec4 c = vec4(base, 0.4);
   float far = has.w * (1.0 - smoothstep(${(TOWN_VIEW.blend * TOWN_VIEW.reach).toFixed(1)}, ${TOWN_VIEW.reach.toFixed(1)}, away));
   float near = has.z * (1.0 - smoothstep(${TOWN_VIEW.groundNear[0].toFixed(1)}, ${TOWN_VIEW.groundNear[1].toFixed(1)}, away));
@@ -169,7 +170,7 @@ vec3 groundTint(vec2 w, vec2 rel, vec4 has, float away, vec3 base) {
   float patches = 1.5 * broad.r + 1.9 * mid.r + 1.6 * fine.r + 1.3 * grain.r;
   float dry = 1.6 * broad.g + 1.8 * mid.g + 1.4 * fine.g;
   // (Blades, clods and tufts: whatever grows there, one sees them close by.)
-  c.rgb *= 1.0 + m * patches + 0.55 * grain.r + 0.5 * (texture2D(groundNoise, w / 1.3 + 0.57).g - 0.5) * (1.0 - smoothstep(0.01, 0.04, p));
+  c.rgb *= 1.0 + m * patches + 0.42 * grain.r + 0.5 * (texture2D(groundNoise, w / 1.3 + 0.57).g - 0.5) * (1.0 - smoothstep(0.01, 0.05, thin));
   c.rgb *= 1.0 + m * dry * vec3(0.75, 0.1, -0.35);
   if (near > 0.0 && p < 40.0) {
     // The passes of the machines, and the rows between them.

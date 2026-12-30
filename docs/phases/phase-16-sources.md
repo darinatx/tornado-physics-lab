@@ -296,6 +296,43 @@ PAGE, Wikipedia's lists for [Wichita](https://en.wikipedia.org/wiki/List_of_tall
 | Lubbock | 21 (EXC) | – |
 | Enid | 14 or 15; sources disagree (EXC) | – |
 
+## Where town meets country (slice D2, collected 2026-12-30)
+
+**Land in farms, Census of Agriculture 2022** (USDA NASS state profiles, `cp99020`, `cp99040`, `cp99019` under nass.usda.gov/Publications/AgCensus/2022/Online_Resources/County_Profiles; the files didn't open, so acres are EXC and shares *worked out*)
+
+| | Cropland | Pasture | Woodland | Other |
+|---|---|---|---|---|
+| Kansas | 28,340,827 (63%) | 14,664,767 (33%) | 633,691 (1%) | 1,155,417 (3%) |
+| Oklahoma | 10,892,263 (33%) | 18,736,254 (57%) | 2,537,960 (8%) | 731,086 (2%) |
+| Iowa | 25,881,597 of 29,978,165 (86%) | not found | | |
+
+**What stands in the fields in May** (NASS crop progress, EXC). Kansas 2025: wheat headed 71% on May 12 (average 47) and 84% on May 19 (average 71); corn up 42% on May 12 (average 30). Oklahoma, May 12, 2024: wheat headed 95% (average 82), corn up 49% (average 31).
+
+**Field size:** Yan & Roy 2016 (openprairie.sdstate.edu/gsce_pubs/38), conterminous US: mean 0.193 km², median 0.278 km² (EXC, as the excerpt gives them).
+
+**Rows of trees:** Kansas has more than 118,000 windbreaks, 261,000 acres and 31,348 miles of them (K-State, ksre.k-state.edu, December 2021; EXC): *worked out* 0.24 km a km² of the state, 21 m wide.
+
+**Roughness** (PAGE). Wikipedia's table after WMO No. 8: bare or mud 0.005 m, open grass 0.03, low crops 0.10, high crops 0.25, parkland and bushes 0.5. wind-data.ch: mown grass 0.0024, open farmland without hedges 0.03, with 8 m hedges 0.055 to 0.2.
+
+**Colors from the air** (READ: means of small patches of public USGS NAIP images of Lyons KS and Kingfisher OK, whose dates aren't given; OKLab lightness, colorfulness, hue)
+
+| | L | C | h |
+|---|---|---|---|
+| Mown: golf course, school lawn, ball field | 0.58–0.61 | 0.067–0.089 | 129–135 |
+| Rough strip | 0.55 | 0.054 | 136 |
+| Pasture, five places | 0.56–0.61 | 0.037–0.054 | 101–133 |
+| Light green field | 0.63 | 0.058 | 125 |
+| Wheat turning or ripe | 0.65–0.76 | 0.038–0.064 | 85–94 |
+| Stubble | 0.58–0.59 | 0.041 | 105 |
+| Bare soil: tilled, red tilled | 0.71, 0.53–0.61 | 0.030, 0.041–0.053 | 79, 63–69 |
+| Dark green crop, dark or young crop | 0.40–0.59 | 0.032–0.068 | 117–151 |
+| Trees | 0.39 | 0.043 | 148 |
+| An old town as a whole | 0.55–0.66 | 0.020–0.037 | 104–124 |
+
+*Worked out:* mown grass is 1.3 to 2 times as colorful as pasture; mown grass against bare tilled soil is 0.13 apart. *Seen in them:* creeks lined with trees wind through the fields; thin grassed waterways curve through cropland; most fields are quarter sections or halves, near town smaller and odd-sized; some edges of town are sharp; a town's green is mostly its trees'.
+
+**Not found:** how homes thin out at the edge of a Plains town (only a study of Greater Yellowstone: one home to 0.4 to 16.2 ha beyond the suburbs); the share of fields with a tree row; Iowa's pasture and crop progress.
+
 ## Not found (Spec 24)
 
 - **Setbacks by decade.** Only today's codes. Wichita's lots by decade are above.

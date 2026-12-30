@@ -34,7 +34,7 @@ export const FIELDS = {
   ],
   /** No field is narrower (m). */
   narrow: 70,
-  /** Share of the town's surroundings where the open fields come right up to the last homes, as they do at a new subdivision. */
+  /** Sets how much of the town's surroundings (0.3: about a fifth) has open fields that come right up to the last homes, as at a new subdivision. */
   sharp: 0.3,
   /** Shares of kinds near town and between (rough grass, pasture, hay, wheat, young rows, bare soil); and out in the country, for a town with half of its farmland in crops and for each more. */
   nearKinds: [0.26, 0.38, 0.18, 0.1, 0.05, 0.03],

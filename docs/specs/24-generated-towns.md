@@ -371,6 +371,21 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 - **Farmland** with country roads, farmsteads (Slice D), shelterbelts and groves (Slice D, Spec 15), its fields lined up with the section lines.
 - **No cut sides.** Every city ends in its own outline, so none is cut off by a map's edge.
 
+### Where town meets country
+
+`Status: Draft` (slice D2; shown to the user on small town 1 first). The land is cut up by who keeps it, not by the plan's cells. Each tile has a **map of its ground**: 192 × 192 points, 4.19 m each, one byte a point, from the plan and the tile's own number alone (TOWN-21). A byte says what grows there, its shade, which way its rows run, and whether wheat turns or hay is cut.
+
+- **Kinds of ground:** mowed grass, rough grass, pasture, hay, wheat, young rows (corn, soybeans, sorghum), bare soil. Season: the second half of May.
+- **Fields.** A quarter section is cut in halves, thirds and odd shares until each piece is small enough: 3 to 12 ha within 260 m of built-up land, 8 to 33 ha within 750 m, 16 to 65 ha beyond. On about a fifth of a town's surroundings the next larger size comes right up to it, as at a new subdivision. Near town more is rough grass and pasture; beyond, crops have 42 to 78% of the land, a share of each town's own. Strips of uncut grass lie along six in ten of the lines between fields.
+- **Creeks** wind across country some 2.3 km apart, with side branches: a band of uncut grass, 18 to 52 m wide, with trees. The water isn't drawn. Land a creek cuts up is mostly grazed. Grassed waterways curve through some of the cropland. Both end at built-up land.
+- **In town.** Lots, sites and the strips along streets are mowed, each lot in its own shade; so are parks, schools, apartment and mobile home grounds. Industrial land is rough. A large lot's owner keeps the land round the yard mowed, rough or grazed. What is left between lots is mowed or rough where it is a corner, and belongs to the next field where it meets open land. Of a farmstead's land only the yard is mowed. Roadsides in the country are rough grass.
+- **Trees** stand in rows along lines between fields (more often by pasture and near town), along creeks, in a few groves and in parks, never on a mowed lot of someone else's, a road's strip or land a highway keeps clear. They replace the rows along the plan's cells (TOWN-59).
+- **Drawing.** Colors are lightness, colorfulness and hue a kind, from the aerial photographs, before the storm's light. Within 2.2 to 3 km they are drawn from the 4 m points, out to 12 km from their means over 17 m, then by the plan's cells. Patches, machine passes and crop rows are drawn over them and fade where a pixel is larger.
+
+*Still to come, once the user has judged the look:* one answer for the picture, the roughness and the ground's marks (until then the last two still read the plan's cells), criteria after TOWN-60, all five types, and measured cost.
+
+*Cost (first figures):* 53 MB of graphics memory for the colors *(worked out)*. A tile's map takes about 8 ms and its colors 1.6 ms, once, on the threads that lay tiles out: the map is more than the rest of the tile's layout together, and has to come down. Nothing a physics step, but for the change in how many trees there are *(not measured yet)*.
+
 ### Names
 
 Each town has a seeded name and population, and every road has a name. Grids get numbered streets one way and trees, presidents or local words the other; suburbs get a theme each, with

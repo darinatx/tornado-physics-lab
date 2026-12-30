@@ -137,9 +137,9 @@ Two unknowns can sink the plan, so they come first.
 *Added on 2026-12-30 at the user's wish.* Between D and E, so that the later letters keep their meaning. After D, because the edge needs its farmsteads, country roads and sites; before E to G, so that farm buildings and cities come into a finished countryside.
 
 *What is wrong now* (small town 1, looked at in the app and in the code):
-- **One lawn for everything.** The ground of a generated town knows two kinds of land: a 400 m cell of any use is mowed lawn, the rest is farmland (`cells.lawn` in `src/sim/towns/whole.ts`). The plan already knows open land, parks and large lots; the ground doesn't use it.
+- **One lawn for everything.** The ground of a generated town knows two kinds of land: a cell of the plan of any use (201 m a side in small and rural towns, 402 m in the larger types) is mowed lawn, the rest is farmland (`cells.lawn` in `src/sim/towns/whole.ts`). The plan already knows open land, parks and large lots; the ground doesn't use it.
 - **The color.** The town's grass is 2.7 times as green as the mean of the eight field colors and 1.6 times as colorful (OKLab), and the same everywhere.
-- **The line.** Lawn becomes field within 5 m, along the straight sides of 400 m cells.
+- **The line.** Lawn becomes field within 5 m, along the straight sides of those cells.
 - **Bare fields.** No shelterbelt, grove or tree row round a generated town yet (part of D, Spec 24, Beyond the outline), and the same 8 × 8 fields come back every mile.
 
 *What it does:*
