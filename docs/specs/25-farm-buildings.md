@@ -134,7 +134,7 @@ own giving way at every turn *(estimate)*, or it would never stop on level groun
 - As it goes over: a blow of that much at once (its fall over its edge, and the wind's work on the way, as for a mobile home).
 - On its way: what the wall takes up adds up, 0.07 of its weight for every meter rolled (175 m of smooth rolling) and all of each knock harder than 8 J/kg (4 m/s) *(estimate)*; softer ones it springs back from. A knock is what the body loses of its energy (speed, spin and height) in a step while it can touch the ground.
 
-In three EF4 passes over 32 farmsteads the 26 loose bins came to rest 15 to 680 m off, half of them within 120. Surveys tell of 37 to 457 m, in weaker winds and for the notable ones. Without the wear on the way they circled with the tornado for minutes, or rolled for 1 to 2 km in the storm's ordinary 25 m/s wind.
+In three EF4 passes over 32 farmsteads the 26 loose bins came to rest 9 to 1,090 m off, half of them within 130. Surveys tell of 37 to 457 m, in weaker winds and for the notable ones. Without the wear on the way they circled with the tornado for minutes, or rolled for 1 to 2 km in the storm's ordinary 25 m/s wind.
 
 **Farm or commercial** is the type; Spec 03's weak, standard and strong don't fit a bin.
 
@@ -207,9 +207,9 @@ Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over 
 - **FARM-05**: A commercial bin outlasts a farm bin of the same size, by the ratio its bolts and stiffeners give.
 - **FARM-06**: A loose bin is one rigid body of the bin's mass; it goes through no wall, slab, silo, vehicle or other bin, and none goes through it.
 - **FARM-07**: Pieces have the failed part's mass, and nothing stays up where nothing holds it (as BLDG-13 and BLDG-28). A loose bin folds once its wall has taken up its energy, on the open field within 200 m.
-- **FARM-08** *(validation)*: Median winds for each DOD within ±5% of DI 1's and C-5's expected speeds for standard construction, over open country.
-- **FARM-09** *(validation)*: Under steady straight winds spread as in the Iowa survey, the share of bins lost is within ±10 points of the surveyed 27%.
-- **FARM-10** *(validation)*: Nothing impossible happens (SIM-18) in an EF4 pass over a rural map with 20 farmsteads.
+- **FARM-08** *(validation)*: Median winds for each DOD within ±5% of DI 1's and C-5's expected speeds for standard construction, over open country. A barn's rows 6 and 7 (its walls, which go with the roof whatever they would hold) within ±10%, as every type's (BLDG-09), and row 8 inside the table's bounds.
+- **FARM-09** *(validation)*: Under steady straight winds spread as in the counties of the Iowa survey, the share of bins lost (collapsed, or breached at the roof or anchors) is within ±10 points of the surveyed 27%.
+- **FARM-10** *(validation)*: Nothing impossible happens (SIM-18) and nothing heavy goes through a farm building in EF4 passes over rural maps across at least 20 farmsteads; light pieces through a wall at most one a pass.
 
 ## Cost
 
@@ -262,6 +262,8 @@ Read for slice A; all of them, with how each was seen, in [Phase 16's sources](.
 - **Without its roof** a bin has suction inside as well (annex C: 0.6 more pressure inward, all round), and its wall keeps 60% of its strength against buckling (§ 5.3.2.5, table 5.2).
 - **Weights**, wall and roof, stiffened tanks (Chief CHT06): 4.6 m across and 5.3 m tall 1.6 t, 7.3 × 7.5 m 3.1 t, 9.1 × 7.5 m 4.2 t, 9.1 × 10.7 m 6.3 t. The roof alone 0.26 t at 4.6 m and 0.9 at 9.1. Farm bins have no stiffeners and weigh less: 0.95 t for one 4.5 m across.
 - **Walls:** 18 gauge in every ring of the small tanks; 14 gauge at the top to 9 at the foot of a 27 m commercial bin, with stiffeners. Steel of 275–340 MPa yield.
+- **Iowa derecho, 10 August 2020** (Troulis et al. 2022, read whole on 2026-12-30): of 717 bins 119 collapsed, 74 were breached (roof torn off or buckled, wall buckled, anchors pulled out), 40 had minor damage and 484 none. By county: Benton 210, Tama 116, Story 108, Dallas 75, Cedar 74, Hardin 42, Linn 42, four others about 50. Gusts reported
+  there (mph, US National Weather Service, Des Moines and Quad Cities offices): Dallas 65–70, Story 62–70 (one tower 104 for an instant), Hardin 70–77, Tama 70–90, Benton 70–126, Linn 68–112 and up to 140 estimated, Cedar 61–70 with 110 and more estimated in places. The paper gives no winds.
 - **How far bins went:** seven surveyed cases, 37 to 457 m, most 180–460 m, in EF0 to EF2 winds (36–49 m/s where one was given). Surveys tell of the notable ones, so the usual distance is shorter. None found for EF3 and up.
 - **How full in spring:** farms in Iowa, Kansas and Missouri held 39–46% of their capacity on 1 March 2025 and 20–28% on 1 June (USDA). As farmers empty one bin after another, many are empty then and some are full *(inferred)*.
 - **Barns:** posts of 6 × 6 in or three plies, 2.44 m apart, 1.07–1.22 m in the ground with a concrete collar against uplift (Portage MI's standard; NFBA's worked example). 29-gauge roofing 2.8 kg/m², allowed 2.7 kPa of uplift with its screws on purlins 0.61 m apart, 4.5 with more screws. Designed for 40–47 m/s.
@@ -274,6 +276,8 @@ Read for slice A; all of them, with how each was seen, in [Phase 16's sources](.
 **Not found,** so estimated: the strength of a barn's tie from truss to post and of its door, what a bin's bolt holds in its pad, a bin roof's fasteners, a stave silo's resistance to wind, at what blow a bin folds, how full single bins are.
 Two papers that may have some of it have to be fetched by hand: Ruder's thesis on wind damage to bins (University of Nebraska, 2022) and the Natural Resources Conservation Service's design guide PA-12 for post-frame buildings.
 
+**The model against the survey** (FARM-09): 28% lost against 27. But another 28% have their wall caved in, against 6% with minor damage. C-5 has half of all empty bins buckled at 65 mph; the survey found two in three unharmed in 60 to 126. The table rates the sim's damage, so it sets the strength, and the difference stays.
+
 ## Sources
 
 - McDonald, J. R. & Mehta, K. C. (2006), *A Recommendation for an Enhanced Fujita Scale*, Texas Tech University ([PDF](https://www.depts.ttu.edu/nwi/pubs/fscale/efscale.pdf)).
@@ -281,6 +285,7 @@ Two papers that may have some of it have to be fetched by hand: Ruder's thesis o
 - Wittich, C. E. & Praeuner, B. (2022), "Case Study Evaluation of Farm and Commercial Grain Bins during the August 2020 Iowa Derecho Windstorm" ([PDF](https://par.nsf.gov/servlets/purl/10385016)).
 - Troulis, E. et al. (2022), "Functionality Recovery of Steel Grain Bins in Rural Communities Following the August 2020 Iowa Derecho" ([PDF](https://par.nsf.gov/servlets/purl/10398303)).
 
+- National Weather Service, Des Moines, *August 10, 2020 Derecho* ([page](https://www.weather.gov/dmx/2020derecho)), and Quad Cities, *Midwest Derecho, August 10, 2020* ([page](https://www.weather.gov/dvn/summary_081020)); preliminary figures.
 - Andrade Júnior, L. J. & Calil Júnior, C. (2004), wind pressures on low cylindrical silos with cone roofs, *Engenharia Agrícola* 24(3), 512–526 ([PDF](https://www.scielo.br/pdf/eagri/v24n3/a04v24n3.pdf)).
 - Rodrigues, F. et al. (2024), *Engenharia Agrícola* 44, e20240050 ([page](https://www.scielo.br/j/eagri/a/5XpcSyptggPQspJMDmcv36n/)).
 - EN 1993-4-1:2007, *Design of steel structures, Part 4-1: Silos*.
@@ -289,7 +294,7 @@ Read for this draft: the parts used of the two scales, the case study whole, and
 
 ## Changelog
 
-- v0.6 (2026-12-30, Phase 16 slice E): a loose bin wears out on its way and folds (FARM-07; decisions 12, 14, 18); its rolling resistance 0.15; light pieces are no longer pushed from one bin of a row into the next. The farmstead's layout is approved.
+- v0.6 (2026-12-30, Phase 16 slice E): strengths calibrated in open country; FARM-08 to FARM-10 worded as they are tested; the survey's winds; a loose bin wears out on its way and folds (FARM-07; decisions 12, 14, 18); its rolling resistance 0.15; light pieces are no longer pushed from one bin of a row into the next. The farmstead's layout is approved.
 - v0.5 (2026-12-30, Phase 16 slice E): the farmstead settled and approved: which farms have a silo, which bins are commercial, how they are drawn before their tile joins (FARM-01; decisions 15 to 17). The user liked the bins and the silo.
 - v0.4 (2026-12-30, Phase 16 slice E): grain bins and tower silos settled and approved: the round family, its shape, the bins' buckling, lift, bolts and rolling, the silo's three parts, sizes, weights, strengths, how full they are. The user liked the barns' look and breakup.
 - v0.3 (2026-12-30, Phase 16 slice E): barns and machine sheds settled and approved: two types of Spec 22's box family, their parts, weights, strengths, DOD rules and cost. Bins, silos and the farmstead stay a draft.

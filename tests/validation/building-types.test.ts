@@ -6,7 +6,9 @@ import { blockMedians } from "../../src/sim/blockCalibration";
 describe("Spec 22 — building types against the EF scale", () => {
   // Seeds of its own: not the calibration's (100, 7). Few metal buildings reach their last rows,
   // so they take more passes.
-  test.each(BUILDING_KIND_IDS)("BLDG-09: %s reaches each DOD at the scale's wind", (type) => {
+  // (Barns, bins and silos are held to theirs by Spec 25's FARM-08.)
+  const kinds = BUILDING_KIND_IDS.filter((k) => !BLOCK_TYPES[BUILDING_KINDS[k][0]].farm && !BLOCK_TYPES[BUILDING_KINDS[k][0]].round);
+  test.each(kinds)("BLDG-09: %s reaches each DOD at the scale's wind", (type) => {
     const di = BLOCK_TYPES[BUILDING_KINDS[type][0]!].di;
     const m = blockMedians(type, type === "metalBuilding" ? 900 : 240, 2024, "standard", undefined, 2);
     const rows = DAMAGE_INDICATORS[di].rows;

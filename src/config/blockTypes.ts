@@ -1811,25 +1811,25 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     wall: 6227, // 1.38×
     floor: 1500, // 1.00×
   },
-  // (Spec 25: a first pass, in open country; the final one comes with the farms' layout.)
+  // (Spec 25: in open country.)
   barn: {
     trim: 720, // 0.80×
-    deck: 1040, // 0.52×
-    door: 584, // 0.69×
-    roof: 1126, // 0.80×
+    deck: 1032, // 0.52×
+    door: 591, // 0.70×
+    roof: 1331, // 0.95×
     wall: 2500, // 0.50×
   },
   machineShed: {
-    trim: 715, // 0.79×
-    deck: 1758, // 0.65×
-    door: 601, // 0.71×
-    roof: 1824, // 1.30×
-    wall: 2964, // 0.66×
+    trim: 718, // 0.80×
+    deck: 1754, // 0.65×
+    door: 604, // 0.71×
+    roof: 1837, // 1.31×
+    wall: 2733, // 0.61×
   },
-  farmBin: { roof: 850, buckle: 0.23, ties: 3800, wreck: 120 },
+  farmBin: { roof: 850, buckle: 0.225, ties: 3750, wreck: 120 },
   // (The farm bin's shares: Spec 25.)
-  commercialBin: { roof: 1200, buckle: 0.23, ties: 8560, wreck: 120 },
-  towerSilo: { roof: 237, wall: 0.291, foot: 1763 },
+  commercialBin: { roof: 1200, buckle: 0.225, ties: 8450, wreck: 120 },
+  towerSilo: { roof: 242, wall: 0.267, foot: 1762 },
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */
