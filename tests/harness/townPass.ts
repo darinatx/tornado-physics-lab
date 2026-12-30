@@ -5,6 +5,7 @@
 import { PRESETS } from "../../src/config/presets";
 import { MS_PER_MPH } from "../../src/config/units";
 import { isLead } from "../../src/core/blocks/layout";
+import { slabHalf } from "../../src/core/impact/envelope";
 import { windAt } from "../../src/core/wind/windField";
 import { townPassSamples } from "../../src/sim/calibrationTown";
 import { createSim, headingDir } from "../../src/sim/loop";
@@ -57,6 +58,8 @@ export interface TownResult {
   /** Pieces, poles and vehicles that crossed something standing, and a few of them. */
   crossed: Record<string, number>;
   examples: Violation[];
+  /** Poles', trees' and other pieces' parts that were in a home's slab: for how many steps, and how far from its top or nearest side at most (m). */
+  dips: { label: string; house: number; time: number; steps: number; deep: number }[];
   hanging: number;
   /** Most pieces flying or sliding at once; vehicles that moved. */
   pieces: number;
@@ -124,6 +127,16 @@ export async function townPass(pass: TownPass): Promise<TownResult> {
     if (b.dod > 0) t[1]++;
   }
   const { pieces: crossed, examples } = monitor.summary(4);
+  const inSlab = new Map<string, TownResult["dips"][number]>();
+  const slabs = new Map(B.map((b) => [b.id, slabHalf(b)]));
+  for (const v of monitor.violations) {
+    if (v.kind !== "inside slab") continue;
+    const half = slabs.get(v.house)!;
+    const deep = Math.min(Number.parseFloat(v.detail), half.x - Math.abs(v.at.x), half.z - Math.abs(v.at.z));
+    const d = inSlab.get(v.key);
+    if (d) Object.assign(d, { steps: d.steps + 1, deep: Math.max(d.deep, deep) });
+    else inSlab.set(v.key, { label: v.label, house: v.house, time: v.time, steps: 1, deep });
+  }
   return {
     pass,
     homes: homes.filter((h) => h.peak > 0),
@@ -131,8 +144,9 @@ export async function townPass(pass: TownPass): Promise<TownResult> {
     tiles: sim.world.tiles.length,
     hits: alarm.hits,
     alarms: alarm.finish(sim),
-    crossed: Object.fromEntries(Object.entries(crossed).filter(([k]) => !k.endsWith("below ground"))),
-    examples: examples.filter((v) => v.kind !== "below ground"),
+    crossed: Object.fromEntries(Object.entries(crossed).filter(([k]) => !k.endsWith("below ground") && !k.endsWith("inside slab"))),
+    examples: examples.filter((v) => v.kind !== "below ground" && v.kind !== "inside slab"),
+    dips: [...inSlab.values()],
     hanging: hanging(sim).up.length,
     pieces,
     moved: sim.world.vehicles?.states.filter((v) => v.moved > 1).length ?? 0,

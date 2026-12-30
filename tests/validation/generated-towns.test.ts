@@ -39,6 +39,8 @@ describe("validation — an EF4 through generated towns", () => {
       const light = Object.entries(r.crossed).filter(([kind]) => kind.startsWith("debris"));
       expect(Object.keys(r.crossed).length, `${where}: ${JSON.stringify(r.examples)}`).toBe(light.length);
       known += light.reduce((a, [, n]) => a + n, 0);
+      // A fallen pole or tree can press a few centimeters into a slab's edge: known (BL-110, BL-133). Nothing else, and no deeper.
+      expect(r.dips.filter((d) => !/pole|tree/i.test(d.label) || d.deep > 0.1), where).toEqual([]);
       // It was a storm: homes and typed buildings broke, and heavy pieces and cars hit things.
       expect(r.homes.filter((h) => h.dod > 0).length, where).toBeGreaterThan(20);
       expect(r.hits, where).toBeGreaterThan(100);

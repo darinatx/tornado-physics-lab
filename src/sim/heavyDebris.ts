@@ -87,12 +87,16 @@ const NOSE: Vec3 = Object.freeze({ x: 1, y: 0, z: 0 });
 /** Ground extent (m), as the detail zone's. */
 const GROUND_HALF = 10000;
 /** …and under a generated town: as far as paths of 20 km go and what flies on from their ends. */
-const LONG_GROUND = 40000;
+const LONG_GROUND = 28000;
+/** From one box of it to the next: they overlap, so that nothing lies on a box's edge alone. */
+const GROUND_STEP = 18000;
 
-/** The ground: a box under the hand-made towns; an endless plane under a generated one (Spec 04 v3.24, DEB-58). Against a box of 80 km the library's single
- *  precision now and then puts a treetop's crown meters deep into it, and throws it out at up to 460 m/s. */
-export const groundDesc = (plane: boolean): RAPIER.ColliderDesc =>
-  plane ? new RAPIER.ColliderDesc(new RAPIER.HalfSpace({ x: 0, y: 1, z: 0 })) : RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0);
+/** The ground: one box under the hand-made towns, nine of that size under a generated one (Spec 04 v3.24, DEB-58). Against a single box of 80 km the library's
+ *  single precision now and then puts a treetop's crown meters deep into it, and throws it out at up to 850 m/s. (An endless plane doesn't, but is held against every body in the air.) */
+export const groundDescs = (many: boolean): RAPIER.ColliderDesc[] => {
+  const at = many ? [-GROUND_STEP, 0, GROUND_STEP] : [0];
+  return at.flatMap((x) => at.map((z) => RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(x, -20, z)));
+};
 
 interface Heavy {
   p: Piece;
@@ -290,8 +294,6 @@ export class HeavyDebris implements HeavySink {
   /** Typed buildings by place: always there in a generated town, whichever have joined. */
   private readonly typed: BlockGrid | null;
   private readonly blocksNear: BlockGrid["near"] | undefined;
-  /** The ground's collider. */
-  private readonly ground: number;
   private readonly blockBuilt = new Map<number, { rev: number; set: BlockColliders; at: { x: number; z: number } }>();
   /** Above this there is nothing to hit (m); above `houseY`, only taller buildings (Spec 22 v1.11). */
   private highY: number;
@@ -348,7 +350,7 @@ export class HeavyDebris implements HeavySink {
     this.world.timestep = dt;
     this.world.integrationParameters.numSolverIterations = HEAVY.solverIterations;
     this.events = new RAPIER.EventQueue(true);
-    this.ground = this.world.createCollider(groundDesc(later).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS)).handle;
+    for (const d of groundDescs(later)) this.world.createCollider(d.setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS));
     this.indexById = new Map([...buildings.map((b, i) => [b.id, i] as const), ...blocks.map((b, j) => [b.id, FIRST_BLOCK + j] as const)]);
     this.typed = blocks.length || later ? new BlockGrid() : null;
     for (const b of blocks) this.typed!.add(b);

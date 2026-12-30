@@ -12,10 +12,10 @@ const SPREAD = 1.1;
 const PLACE = { cost: true, town: "major:1", heading: 60, focus: { x: 0, z: 0 } } as const;
 const METRO: TownCost[] = [{ ...PLACE }, { ...PLACE, ends: 4000 }];
 
-/** Of 20 small towns and 20 rural maps, the places with most homes, typed buildings and cars within 350 m; along main street and across it. */
+/** Of 20 small towns and 20 rural maps, the places with most homes, typed buildings and cars within 350 m; the first across main street, where it costs most (along it, and at the default 60°, less). */
 const BUSIEST: TownCost[] = [
-  { cost: true, town: "small:10", heading: 0, focus: { x: -200, z: 0 } },
-  { cost: true, town: "small:11", heading: 90, focus: { x: 0, z: 100 } },
+  { cost: true, town: "small:10", heading: 90, focus: { x: -200, z: 0 } },
+  { cost: true, town: "small:11", heading: 60, focus: { x: 0, z: 100 } },
   { cost: true, town: "rural:18", heading: 90, focus: { x: 0, z: 100 } },
 ];
 
