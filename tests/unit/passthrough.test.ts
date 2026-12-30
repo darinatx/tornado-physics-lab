@@ -7,6 +7,7 @@ import { VEHICLES } from "../../src/config/vehicles";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
 import { CELL } from "../../src/core/blocks/types";
+import type { BlockBuilding } from "../../src/core/blocks/types";
 import { createRng } from "../../src/core/math/rng";
 import type { Piece } from "../../src/core/debris/piece";
 import { touchesVehicle } from "../../src/core/impact/contact";
@@ -31,6 +32,25 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     // SIM-18: nor anything impossible.
     expect(r.alarms).toEqual([]);
   }, 60000);
+
+  test("TOWN-17: the check sees what goes through homes and typed buildings of tiles that join while it watches, at any angle", () => {
+    const [homes, typed]: [Building[], BlockBuilding[]] = [[], []];
+    const m = new PassThroughMonitor(homes, typed);
+    m.observe(0, []);
+    // They join later, far from what was there first.
+    [0, Math.PI / 6, Math.PI / 4, Math.PI / 2, 2.39].forEach((yaw, k) => {
+      homes.push(Object.assign(exactHouse({}, yaw), { id: k, x: 100 * k + 120, z: 300 }));
+      typed.push(createBlockBuilding({ ...randomBlockSpec("lowRise", 50 + k, createRng(k + 1), 100 * k + 120, 420, yaw) }));
+    });
+    const all = [...homes, ...typed];
+    const at = (b: Building | BlockBuilding, z: number) => ({ x: b.x + z * Math.sin(b.yaw), y: 2, z: b.z + z * Math.cos(b.yaw) });
+    const see = (t: number, z: (b: Building | BlockBuilding) => number) => m.observe(t, all.map((b) => ({ key: `${b.id}`, source: "debris", label: "Stud", pos: at(b, z(b)) })));
+    see(1, (b) => -b.depth / 2 - 4);
+    see(1.01, (b) => -b.depth / 2 - 1);
+    expect(m.violations).toEqual([]);
+    see(1.02, () => 0);
+    expect(new Set(m.violations.map((v) => v.house))).toEqual(new Set(all.map((b) => b.id)));
+  });
 
   test("SIM-18: a building holds a piece up only by a part that stands", () => {
     const house = exactHouse();

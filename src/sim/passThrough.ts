@@ -371,13 +371,32 @@ export class PassThroughMonitor {
    *  carries: a move is judged relative to the house as it stood at each end). */
   private readonly moves = new Map<Building | BlockBuilding, { from: number; ox: number; oz: number }[]>();
   private readonly grid = new Map<string, Building[]>();
+  private readonly blockGrid = new Map<string, BlockBuilding[]>();
   private readonly cell = 50;
 
   constructor(
     private readonly buildings: readonly Building[],
     private readonly blocks: readonly BlockBuilding[] = [],
   ) {
-    for (const b of buildings) {
+    this.index();
+  }
+
+  /** Buildings in the grids so far: in a generated town more join on the way. */
+  private indexed = 0;
+  private indexedBlocks = 0;
+  private index(): void {
+    for (; this.indexedBlocks < this.blocks.length; this.indexedBlocks++) {
+      const b = this.blocks[this.indexedBlocks]!;
+      // (As far as it is looked at below.)
+      const r = Math.hypot(b.width, b.depth) / 2 + 5;
+      for (let i = Math.floor((b.x - r) / this.cell); i <= Math.floor((b.x + r) / this.cell); i++)
+        for (let j = Math.floor((b.z - r) / this.cell); j <= Math.floor((b.z + r) / this.cell); j++) {
+          const k = `${i},${j}`;
+          (this.blockGrid.get(k) ?? this.blockGrid.set(k, []).get(k)!).push(b);
+        }
+    }
+    for (; this.indexed < this.buildings.length; this.indexed++) {
+      const b = this.buildings[this.indexed]!;
       const r = Math.hypot(b.width, b.depth) / 2 + 2;
       for (let i = Math.floor((b.x - r) / this.cell); i <= Math.floor((b.x + r) / this.cell); i++)
         for (let j = Math.floor((b.z - r) / this.cell); j <= Math.floor((b.z + r) / this.cell); j++) {
@@ -394,6 +413,7 @@ export class PassThroughMonitor {
   /** Judge each piece's move since its last observation. */
   observe(time: number, pieces: readonly Tracked[], opts: { moveChecks?: boolean } = {}): void {
     const moveChecks = opts.moveChecks ?? true;
+    this.index();
     for (const b of [...this.buildings, ...this.blocks]) {
       if (!b.shift && !this.moves.has(b)) continue;
       const ox = b.x + (b.shift?.x ?? 0);
@@ -409,7 +429,7 @@ export class PassThroughMonitor {
       this.last.set(t.key, { x: p.x, y: p.y, z: p.z, t: time });
       if (p.y < -TOL) this.add("below ground", t, -1, time, p, `${(-p.y).toFixed(2)} m down`);
       if (prev && moveChecks)
-        for (const b of this.blocks) {
+        for (const b of this.blockGrid.get(`${Math.floor(p.x / this.cell)},${Math.floor(p.z / this.cell)}`) ?? []) {
           const R = Math.hypot(b.width, b.depth) / 2 + 5;
           if (Math.abs(p.x - b.x) > R || Math.abs(p.z - b.z) > R) continue;
           const c = Math.cos(b.yaw);

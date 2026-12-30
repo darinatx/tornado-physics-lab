@@ -58,6 +58,24 @@ export interface StreetResult {
 /** A vehicle belongs to the house within this of it (m; Schmidlin et al. 2002). */
 const BESIDE = 10;
 
+/** Pieces, poles, trees' stems and vehicles that move, for the pass-through monitor. */
+export function onTheMove(sim: Sim): Tracked[] {
+  const tracked: Tracked[] = [];
+  for (const q of sim.debris.pieces) {
+    if (q.hidden || q.resting) continue;
+    const own = { source: q.tree?.pole !== undefined ? "pole" : "debris", label: q.def.label, from: q.sourceId };
+    if (q.tree) stemProbes(q.pos, q.q, q.tree.stemLen).forEach((pos, k) => tracked.push({ key: `${q.id}:${k}`, ...own, pos }));
+    else tracked.push({ key: `${q.id}`, ...own, pos: q.pos });
+  }
+  const V = sim.world.vehicles;
+  V?.states.forEach((s, i) => {
+    if (s.time === Infinity) return;
+    const [x, y, z] = s.pos;
+    tracked.push({ key: `v${i}`, source: "vehicle", label: V.specs[i]!.kind, pos: { x, y, z } });
+  });
+  return tracked;
+}
+
 export async function streetPass(pass: StreetPass): Promise<StreetResult> {
   await initRapier();
   const p = PRESETS.find((q) => q.id === pass.preset)!.params;
@@ -79,22 +97,8 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
   const until = (2 * pass.radius + 6 * rMax) / speed;
   for (let n = 0; sim.time < until; n++) {
     sim.advance(1 / 60);
-    const tracked: Tracked[] = [];
-    for (const q of sim.debris.pieces) {
-      if (q.hidden || q.resting) continue;
-      const own = { source: q.tree?.pole !== undefined ? "pole" : "debris", label: q.def.label, from: q.sourceId };
-      if (q.tree) stemProbes(q.pos, q.q, q.tree.stemLen).forEach((pos, k) => tracked.push({ key: `${q.id}:${k}`, ...own, pos }));
-      else tracked.push({ key: `${q.id}`, ...own, pos: q.pos });
-    }
-    let now = 0;
-    V.states.forEach((s, i) => {
-      if (s.time === Infinity) return;
-      if (s.moving) now++;
-      const [x, y, z] = s.pos;
-      tracked.push({ key: `v${i}`, source: "vehicle", label: V.specs[i]!.kind, pos: { x, y, z } });
-    });
-    moving = Math.max(moving, now);
-    monitor.observe(sim.time, tracked);
+    moving = Math.max(moving, V.states.filter((s) => s.time !== Infinity && s.moving).length);
+    monitor.observe(sim.time, onTheMove(sim));
     alarm.step(sim);
     if (n % 15) continue;
     const s = sim.snapshot.tornado;
@@ -155,15 +159,13 @@ export const streetPasses = (passes: readonly StreetPass[], stop?: AbortSignal):
 export const mixedTownCost = async (stop?: AbortSignal): Promise<BudgetUse[]> => (await runAll<BudgetUse[]>(["cost"], stop))[0]!;
 
 /** Bundled as the app is (Spec 18 v1.2). */
-async function runAll<T>(args: readonly unknown[], stop?: AbortSignal): Promise<T[]> {
+export async function runAll<T>(args: readonly unknown[], stop?: AbortSignal, atOnce = args.length): Promise<T[]> {
   const repo = join(import.meta.dirname, "..", "..");
   const dir = mkdtempSync(join(tmpdir(), "tornado-street-"));
   const out = join(dir, "pass.mjs");
   execFileSync(join(repo, "node_modules", ".bin", "esbuild"), [join(repo, "tests", "harness", "streetPassRun.ts"), "--bundle", "--platform=node", "--format=esm", "--target=es2022", `--outfile=${out}`, "--log-level=error", `--define:__APP_VERSION__="test"`]);
   try {
-    return await Promise.all(
-      args.map(
-        (p) =>
+    const one = (p: unknown) =>
           new Promise<T>((done, fail) => {
             const c = spawn(process.execPath, [out, JSON.stringify(p)], { signal: stop });
             let text = "";
@@ -172,9 +174,14 @@ async function runAll<T>(args: readonly unknown[], stop?: AbortSignal): Promise<
             c.stderr.on("data", (d) => (err += d));
             c.on("error", fail); // stopped, or never started
             c.on("close", (code) => (code === 0 ? done(JSON.parse(text.trim().split("\n").pop()!) as T) : fail(new Error(err || `exit ${code}`))));
-          }),
-      ),
-    );
+          });
+    const results: T[] = [];
+    let next = 0;
+    const line = async () => {
+      for (let k = next++; k < args.length; k = next++) results[k] = await one(args[k]);
+    };
+    await Promise.all(Array.from({ length: Math.min(atOnce, args.length) }, line));
+    return results;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

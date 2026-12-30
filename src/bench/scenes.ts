@@ -14,6 +14,8 @@ export interface BenchScene {
   readonly params: Partial<TornadoParams>;
   /** Which town stands there (Spec 05 v1.1). */
   readonly town: TownId;
+  /** Where its core gets to at BENCH_ARRIVE_S, if not the town's middle (m). */
+  readonly focus?: { readonly x: number; readonly z: number };
   /** Detail zone at the focus (in-process, its rows over BENCH_ENGINES engines), or none. */
   readonly detail: boolean;
 }
@@ -41,5 +43,6 @@ export function sceneStart(scene: BenchScene): { x: number; z: number } {
   const a = (p.heading * Math.PI) / 180;
   const d = { x: Math.cos(a), z: -Math.sin(a) };
   const back = p.translationSpeed * BENCH_ARRIVE_S;
-  return { x: BENCH_FOCUS.x - d.x * back, z: BENCH_FOCUS.z - d.z * back };
+  const to = scene.focus ?? BENCH_FOCUS;
+  return { x: to.x - d.x * back, z: to.z - d.z * back };
 }
