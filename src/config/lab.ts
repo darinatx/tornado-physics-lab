@@ -16,6 +16,8 @@ export const LAB_LAYOUT = {
   /** A typed building stands this far from the lab lots, on a paved lot this much wider than it is
    *  all round (m; Spec 13 v1.3): a parking aisle and a walkway. */
   buildingGap: 12,
+  /** Between the buildings of a farmstead (m; Spec 25). */
+  yardGap: 10,
   /** Donor houses stand this far from the block (m): out of the scene and of any debris's reach,
    *  inside the physics ground (±10 km). */
   donorDistance: 4000,

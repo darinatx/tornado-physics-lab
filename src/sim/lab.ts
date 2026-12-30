@@ -49,6 +49,9 @@ import type { WindKey } from "./tunnelFlow";
 import { defaultParams } from "./types";
 import type { SimConfig, TornadoParams } from "./types";
 
+/** What can stand beside the lab houses: a typed building, or a farmstead's buildings (Spec 13 v1.6). */
+export type LabBuilding = BuildingKind | "farmstead";
+
 export interface LabSetup {
   /** 1–12. */
   houses: number;
@@ -73,7 +76,7 @@ export interface LabSetup {
   /** Trees on the lots, by the town's lot rule (Spec 15 v1.5; default on). */
   trees?: boolean;
   /** A typed building (Spec 22) beside the block (Spec 13 v1.3; default none). */
-  building?: BuildingKind;
+  building?: LabBuilding;
 }
 
 export type LabWind =
@@ -228,10 +231,20 @@ function blockHalf(specs: readonly HouseSpec[]): { x: number; z: number } {
   return { x, z };
 }
 
+/** A barn and a machine shed side by side (Spec 25), their wide doors to the houses: the barn's is in its end, the shed's in its side. */
+function farmstead(rng: () => number): BlockSpec[] {
+  const [barn] = buildingSpecs("barn", BLOCK_ID_BASE, rng, 0, 0, -Math.PI / 2) as [BlockSpec];
+  const [shed] = buildingSpecs("machineShed", BLOCK_ID_BASE + 1, rng, 0, 0, Math.PI) as [BlockSpec];
+  shed.x = barn.depth / 2 + LAB_LAYOUT.yardGap + shed.width / 2;
+  shed.z = (barn.width - shed.depth) / 2;
+  return [barn, shed];
+}
+
 /** The typed building beside the block (Spec 13 v1.3): north of it, its front to the houses. Its
  *  size and draws come from the lab seed alone. */
-export function labBuildingSpecs(kind: BuildingKind, seed: number, block: readonly HouseSpec[]): BlockSpec[] {
-  const list = buildingSpecs(kind, BLOCK_ID_BASE, createRng(mix(seed, 0, 22)), 0, 0, Math.PI);
+export function labBuildingSpecs(kind: LabBuilding, seed: number, block: readonly HouseSpec[]): BlockSpec[] {
+  const rng = createRng(mix(seed, 0, 22));
+  const list = kind === "farmstead" ? farmstead(rng) : buildingSpecs(kind, BLOCK_ID_BASE, rng, 0, 0, Math.PI);
   const f = footprint(list);
   for (const b of list) {
     b.x -= (f.x0 + f.x1) / 2;
@@ -425,7 +438,7 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
   const recorded = replay?.wind === "recorded" ? replay.recording.terrain : undefined;
   const terrain: TerrainClass | "auto" = recorded === undefined ? (setupIn.terrain ?? "auto") : typeof recorded === "string" ? recorded : "auto";
   const ground = layoutCover([...blockSpecs, ...ring, ...(typedLot ? [{ x: typedLot.x0, z: typedLot.z0 }, { x: typedLot.x1, z: typedLot.z1 }] : [])], setup.surroundings === "neighborhood");
-  const cover = typedLot ? { ...ground, rects: [...ground.rects, { ...typedLot, kind: "pavement" as const }] } : ground;
+  const cover = typedLot ? { ...ground, rects: [...ground.rects, { ...typedLot, kind: setup.building === "farmstead" ? ("lawn" as const) : ("pavement" as const) }] } : ground;
   const fieldNow = (): Terrain => (terrain === "auto" ? new TownRoughness(cover, houses, [], typed ? createBlocks(typed) : []).field : terrain);
   const block = blockSpecs.map((_, i) => i);
   const ringIdx = ring.map((_, i) => blockSpecs.length + i);

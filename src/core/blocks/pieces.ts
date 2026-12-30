@@ -94,8 +94,8 @@ const roomHeight = (b: BlockBuilding): number => b.storyHeight - FLOOR_T - GAP;
 const between = (b: BlockBuilding, len: number): number => len - BLOCK_TYPES[b.type].wallThickness - 2 * CLEAR;
 /** A length less that gap (a small piece's is less, so it keeps its size). */
 const less = (len: number): number => len - Math.min(GAP, 0.04 * len);
-/** Thicknesses (m): roof structure with its deck, lapped sheets, and the covering on them. */
-const THICK = { roof: 0.3, sheets: 0.05, cover: 0.06 } as const;
+/** Thicknesses (m): roof structure with its deck (a farm building's: rafters and sheet), lapped sheets, and the covering on them. */
+const THICK = { roof: 0.3, farm: 0.18, sheets: 0.05, cover: 0.06 } as const;
 
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
@@ -221,12 +221,12 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
     };
     if (rec.part === "floor") sections("floorSection", "Floor section", FLOOR_T, -FLOOR_T, DEBRIS_COLORS.floorSection);
     else if (rec.part === "cover") share(wood ? "shingle" : "insulationBoard", 4, mass, over(0.25), along, normal, lifted, ...(wood ? [blockRoofColor(b)] : []));
-    else if (rec.part === "deck" || rec.part === "panel") sections(wood && !(t.farm && t.walls === "metal") ? "deckSheet" : "metalSheet", rec.part === "deck" && t.walls !== "metal" ? "Roof deck section" : "Metal roof panels", THICK.sheets + (covered ? THICK.cover : 0), 0.05);
+    else if (rec.part === "deck" || rec.part === "panel") sections(wood && !t.farm ? "deckSheet" : "metalSheet", rec.part === "deck" && !t.farm ? "Roof deck section" : "Metal roof panels", THICK.sheets + (covered ? THICK.cover : 0), 0.05);
     else if (rec.part === "hvac") {
       const k = DEBRIS_KINDS.rooftopUnit;
       const def = compact(k.label, k.dims[0], k.dims[1], k.dims[2], mass);
       out.push({ kind: "rooftopUnit", def, represents: 1, color: DEBRIS_COLORS.rooftopUnit!, pos: { x: c.x, y: b.height + k.dims[2] / 2 + 0.1, z: c.z }, along: { x: 1, y: 0, z: 0 }, normal: UP, lifted: false });
-    } else if (decked) sections("roofPanel", "Roof section", THICK.roof, -THICK.roof);
+    } else if (decked) sections("roofPanel", "Roof section", t.farm ? THICK.farm : THICK.roof, t.farm ? -THICK.farm : -THICK.roof);
     else if (t.timber) {
       // Bare joists from side wall to side wall.
       const def = rod("Wooden joist", less(lx), 0.3, 0.05, mass / OPEN_JOISTS);
@@ -302,7 +302,7 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
   switch (rec.part) {
     case "trim":
       // (A mobile home's is its skirting.)
-      share("flashing", 1, mass, () => at(spread(w.len / 2), t.unit ? b.floorY / 2 : b.height + t.parapet, 0.15), along, n, true);
+      share("flashing", 1, mass, () => at(spread(w.len / 2), t.unit ? b.floorY / 2 : b.height + t.parapet, 0.15), along, n, true, ...(t.farm ? [farmTrim(b)] : []));
       break;
     case "glass":
       share("glass", 2, mass, () => at(spread(o!.half), o!.y0 + rng() * (o!.y1 - o!.y0), 0.1), along, n, false);
@@ -395,6 +395,8 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
   return out;
 }
 
+/** A farm building's trim: pale on a barn, its roof's color on a shed. */
+export const farmTrim = (b: Pick<BlockBuilding, "type" | "id">): number => (b.type === "barn" ? FARMS.colors.trim : blockRoofColor(b));
 /** A farm building's wide door: one leaf, or two over 4.5 m; its color is the sheds' trim, or the barn's own. */
 export const gateLeaves = (size: { readonly width: number }): number => (size.width > 4.5 ? 2 : 1);
 export const gateColor = (b: Pick<BlockBuilding, "type" | "id">): number => (b.type === "barn" ? blockWallColor(b) : FARMS.colors.trim);

@@ -1071,8 +1071,8 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     hvacMass: HVAC_MASS,
     bearing: [1, 3],
     columns: false, // trusses from wall to wall
-    roofDead: 350, // boards under sheet metal on heavy rafters, ~7 psf
-    deckDead: 180,
+    roofDead: 350, // sheet metal on spaced boards and heavy rafters, ~7 psf
+    deckDead: 35, // the sheet
     wallWeight: 220, // 25 mm boards on timber posts and girts
     wallThickness: 0.2,
     baseStrength: 0.1, // its posts stand on a stone foundation
@@ -1459,7 +1459,7 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
   // Spec 25: with their sources there.
   barn: {
     trim: 900,
-    deck: 2700, // roof boards and the sheet on them
+    deck: 2000, // sheet on old nails, 0.61 m between boards
     door: 850, // a light sliding door, ~18 psf
     roof: 1400, // the tie from truss to post, net
     wall: 5000, // N·m/m
@@ -1623,8 +1623,21 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     wall: 6227, // 1.38×
     floor: 1500, // 1.00×
   },
-  barn: { ...BLOCK_ENGINEERING.barn },
-  machineShed: { ...BLOCK_ENGINEERING.machineShed },
+  // (Spec 25: a first pass, in open country; the final one comes with the farms' layout.)
+  barn: {
+    trim: 720, // 0.80×
+    deck: 1040, // 0.52×
+    door: 584, // 0.69×
+    roof: 1126, // 0.80×
+    wall: 2500, // 0.50×
+  },
+  machineShed: {
+    trim: 715, // 0.79×
+    deck: 1758, // 0.65×
+    door: 601, // 0.71×
+    roof: 1824, // 1.30×
+    wall: 2964, // 0.66×
+  },
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */

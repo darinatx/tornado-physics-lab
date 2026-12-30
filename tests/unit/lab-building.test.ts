@@ -55,6 +55,39 @@ describe("Spec 13 v1.3: a typed building in the lab", () => {
     lab.dispose();
   });
 
+  test("LAB-22: a farmstead's barn and machine shed stand side by side, their wide doors to the houses", async () => {
+    const lab = await createLab({ ...block4, building: "farmstead" }, calm, { passThrough: false });
+    const blocks = lab.sim.world.blocks;
+    expect(blocks.map((b) => b.type)).toEqual(["barn", "machineShed"]);
+    expect(new Set(blocks.map((b) => b.id)).size).toBe(2);
+    expect(blocks.every((b) => b.members === undefined || b.members.length === 1)).toBe(true);
+    const [a, b] = blocks.map((k) => footprint([k])) as [ReturnType<typeof footprint>, ReturnType<typeof footprint>];
+    expect(b.x0 - a.x1).toBeCloseTo(LAB_LAYOUT.yardGap, 6);
+    expect(b.z1).toBeCloseTo(a.z1, 6);
+    expect(a.z1).toBeCloseTo(-LAB.lotSpacing - LAB_LAYOUT.buildingGap, 6);
+    // Each door faces the houses (+Z).
+    for (const k of blocks) {
+      const w = k.bays.find((x) => x.gate)!;
+      expect(k.normals[w.face]!.z).toBeCloseTo(1, 6);
+    }
+    lab.dispose();
+  });
+
+  test("LAB-22: a farmstead breaks up over the houses with no pass-through, the same way every time", async () => {
+    const run = async () => {
+      const lab = await createLab(setup({ building: "farmstead" }), { kind: "steady", keys: [{ t: 0, mph: 150, dirDeg: 90 }] });
+      lab.advance(12);
+      const out = { dod: lab.sim.world.blocks.map((b) => b.dod), lost: lab.sim.world.blocks.map((b) => ({ ...b.lost })), pieces: lab.sim.debris.pieces.length, crossings: lab.record().passThrough };
+      lab.dispose();
+      return out;
+    };
+    const a = await run();
+    expect(Math.min(...a.dod)).toBeGreaterThan(4);
+    expect(a.pieces).toBeGreaterThan(10);
+    expect(a.crossings.examples).toEqual([]);
+    expect(await run()).toEqual(a);
+  }, 90_000);
+
   test("LAB-22: the mature pass starts where its roof is calm too", async () => {
     const lab = await createLab(setup({ building: "bigBox" }), { kind: "pass", presetId: "ef4-wedge", headingDeg: 270, offset: 0, lifecycle: "mature" }, { passThrough: false });
     const b = lab.sim.world.blocks[0]!;

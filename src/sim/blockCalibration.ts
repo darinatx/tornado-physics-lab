@@ -2,7 +2,7 @@
  * The calibration setting for typed buildings (Spec 22): each type at its own sites in the mixed
  * town, over the town's intact roughness, passed by the EF1–EF5 presets as Spec 03's houses are.
  */
-import { BUILDING_KINDS } from "../config/blockTypes";
+import { BLOCK_TYPES, BUILDING_KINDS } from "../config/blockTypes";
 import type { BlockCapacities, BlockTypeId, BuildingKind } from "../config/blockTypes";
 import { CALIBRATION } from "../config/buildings";
 import type { ConstructionClass } from "../config/buildings";
@@ -11,7 +11,7 @@ import { createBlockBuilding, shareWalls } from "../core/blocks/damage";
 import { buildingSpecs, isLead } from "../core/blocks/layout";
 import { blockTornadoPass } from "../core/blocks/passes";
 import { kmMedian } from "../core/damage/steadyRamp";
-import type { RoughnessField } from "../core/terrain/roughness";
+import type { RoughnessField, Terrain } from "../core/terrain/roughness";
 import { sampleTownPassCase } from "./calibrationTown";
 import type { ReachSample } from "./calibrationTown";
 import { coverOf } from "./mixedTown";
@@ -31,10 +31,12 @@ export function mixedCalibrationTown(): { terrain: RoughnessField; world: World 
 /** `n` buildings of a kind at its sites, each passed by a random preset tornado: per DOD, the
  *  10 m open-terrain wind at first reach (censored at the pass's peak). */
 export function blockPassSamples(kind: BuildingKind, n: number, seed: number, cls: ConstructionClass = "standard", caps?: Partial<Record<BlockTypeId, BlockCapacities>>, stride = 1): ReachSample[][] {
-  const { terrain, world } = mixedCalibrationTown();
+  // (A farm building stands in open country, whichever way its farm looks: Spec 25.)
+  const farm = !!BLOCK_TYPES[BUILDING_KINDS[kind][0]].farm;
+  const { terrain, world } = farm ? { terrain: "open" as Terrain, world: null } : mixedCalibrationTown();
   // (The mixed town has no old brick buildings: they are passed where its main street stands.)
   const type = kind === "oldBrick" ? "lowRise" : BUILDING_KINDS[kind][0];
-  const sites = world.blocks.filter((b) => b.type === type && isLead(b));
+  const sites: readonly { x: number; z: number; yaw: number }[] = !world ? Array.from({ length: 16 }, (_, k) => ({ x: 0, z: 0, yaw: (k * Math.PI) / 8 })) : world.blocks.filter((b) => b.type === type && isLead(b));
   const rng = createRng(seed);
   const samples: ReachSample[][] = [];
   for (let i = 0; i < n; i++) {

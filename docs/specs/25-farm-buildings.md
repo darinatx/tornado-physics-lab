@@ -56,7 +56,7 @@ Two types of Spec 22's box family, with its bays, cells, inside pressure, waitin
 | Part | In the framework | What it is |
 |---|---|---|
 | edge trim | `trim` | ridge caps, eave and corner trim |
-| roof panels | `deck` | metal sheets on purlins; an old barn's boards under sheet metal. There is no covering over them |
+| roof panels | `deck` | metal sheets on purlins, or on an old barn's spaced boards. There is no covering over them |
 | large door | `door` | one sliding or overhead door, wider than a bay: it covers part of several and goes as a whole |
 | roof structure | `roof` | the trusses: both slopes of a bay go together, since a truss spans from wall to wall |
 | walls | `wall` | posts, girts and siding |
@@ -83,14 +83,14 @@ Rows 7 and 8 count as destroyed: half the walls and half the roof down is a tota
 
 Row 7 is "overturning or sliding of the entire structure". Posts set in the ground don't slide; a barn that goes over as a whole leaves its roof and walls down together, and that is what the rule measures.
 
-**Weights** (Pa): machine shed, roof 140 of which panels 30, walls 100; old barn, roof 350 of which boards and sheet 180, walls 220 *(worked out: 2.8 kg/m² of 29-gauge sheet, 38 × 89 mm purlins and girts 0.61 m apart, trusses 2.44 m apart; 19–25 mm boards on heavy timber)*.
+**Weights** (Pa): machine shed, roof 140 of which panels 30, walls 100; old barn, roof 350 of which the sheet 35, walls 220 *(worked out: 2.8 kg/m² of 29-gauge sheet, 38 × 89 mm purlins and girts 0.61 m apart, trusses 2.44 m apart; 19–25 mm boards on heavy timber)*.
 
 **Strengths, engineering values** (then calibrated, as in Spec 22):
 
 | Part | Machine shed | Old barn | From |
 |---|---|---|---|
 | trim | 900 Pa | 900 | light-gauge edge metal, as Spec 22's |
-| roof panels | 2,700 Pa | 2,700 | allowed uplift of 29-gauge sheet on screws, 2.68 kPa: its purlins' wood is old, so nothing is added for overstrength |
+| roof panels | 2,700 Pa | 2,000 | allowed uplift of 29-gauge sheet on screws, 2.68 kPa: its purlins' wood is old, so nothing is added for overstrength; an old barn's sheet is on nails *(estimate)* |
 | door | 850 Pa | 850 | *(estimate)*: a light sliding door, about 18 psf; none found |
 | roof structure | 1,400 Pa | 1,400 | *(estimate)*: designed for 40–47 m/s, about 700 Pa net on a truss, twice that at failure; no tests of the tie found |
 | walls | 4,500 N·m/m | 5,000 | 6 × 6 in post, 24 MPa at failure, every 2.44 m; old barn: heavier posts farther apart *(estimate)* |
@@ -147,7 +147,7 @@ Each pair gets a direct test of about a second when both exist: ground without a
 ## Decisions
 
 1. Barns are box buildings of Spec 22, not a family of their own (v0.3): posts, trusses and panels map onto its bays, cells and deck, so waiting, debris, colliders, the report and their tests come along at no extra cost.
-2. Two types instead of one (v0.3): an old timber barn weighs more than twice as much as a post-frame shed and breaks into boards, not sheet metal. Both are rated on DI 1, which covers both.
+2. Two types instead of one (v0.3): an old timber barn weighs more than twice as much as a post-frame shed and breaks into heavy boarded wall, not sheet metal. Both are rated on DI 1, which covers both.
 3. Wall height and pitch are fixed per type, the plan is drawn (v0.3): 25 cm of wall is less than a ring of siding and would cost every building fields of its own.
 4. A door is one part over several bays (v0.3): 3.6 to 6 m doors don't fit a 2.44 m bay, and a wider bay would tear the roof off in slabs of 5 × 6 m.
 5. The soil gives way before the post (v0.3): the usual embedment formula (non-constrained post, 1.2 m deep, average clay) gives about 1.4 kN·m per m of wall at failure against the post's 4.5, so a wall without its roof keeps 0.3.

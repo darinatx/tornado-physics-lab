@@ -8,10 +8,9 @@
 import * as THREE from "three";
 import { BLOCK_TYPES, ENTRY } from "../config/blockTypes";
 import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
-import { FARMS } from "../config/farms";
 import { bayOpening, FLOOR_T } from "../core/blocks/contact";
 import { blockColumns, blockToWorld, glassOf } from "../core/blocks/layout";
-import { BLOCK_ROOF_COLOR, blockRoofColor, blockWallColor, canopyY, gateColor, gateLeaves, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
+import { BLOCK_ROOF_COLOR, blockRoofColor, blockWallColor, canopyY, farmTrim, gateColor, gateLeaves, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL, noParapet } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -237,7 +236,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     if (face % 2 === 0) return !b.frameDown[face === 0 ? b.frames.length - 1 : 0];
     return b.frames.every((f, i) => !b.frameDown[i] || !f.bays.includes(bay));
   };
-  const trimColor = b.type === "barn" ? FARMS.colors.trim : blockRoofColor(b);
+  const trimColor = farmTrim(b);
   type On = (u: number, y: number, off: number, len: number, high: number, thick: number, color: number) => void;
   /** A wide door, once for all the bays it is in: its frame, its leaves hung in front of the wall and, on a barn, their braces. `u0`: the bay's middle. */
   const gate = (u0: number, on: On, size: { readonly width: number; readonly height: number }) => {
