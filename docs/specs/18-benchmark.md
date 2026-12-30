@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.22) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20 and v1.21: Phase 16. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.23) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20–v1.23: Phase 16. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -207,7 +207,7 @@ rebuilt, and never cleared its samples between two measurements.
 
 A test that fails when something takes too long is in a file named `*.timing.test.ts` in `tests/validation`. `npm run test:timing` runs those files one at
 a time, with nothing beside them, and through the queue with `--timed`. `npm run test` leaves them out, and `npm run verify` runs them after
-the rest. They are: VEH-05, BLDG-15, STR-30, HSE-13, LAB-11, TUN-10, TERR-13's limits in ms, TERR-24, RADAR-11 and REP-15. IMP-13 goes with them: it
+the rest. They are: VEH-05, BLDG-15, STR-30, HSE-13, LAB-11, TUN-10, TERR-13's limits in ms, TERR-24, RADAR-11, REP-15, SIM-19, TOWN-18 and TOWN-24. IMP-13 goes with them: it
 runs out of time when others run beside it (BL-003). They have their own configuration (`vitest.timing.config.ts`), so one of them alone is
 `npm run test:timing -- tests/validation/<file>.timing.test.ts`.
 
@@ -475,6 +475,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.23 (2026-12-30, Phase 16 slice D): a pass's core can get to another place than the town's middle (`BenchScene.focus`), for the timed checks of generated towns (TOWN-18 and TOWN-24). The three scenes are as before. **Cost:** none. Approved.
 - v1.22 (2026-12-29, Phase 16 slice C): the frame test's city is a generated town (`--town large:1`); the look-only city and the four mixed towns have left the app. **Cost:** none. Approved.
 - v1.21 (2026-12-28, Phase 16 slice A): another town is measured from all five cameras, moving too (BENCH-11). **Cost:** none in the app; that run takes 4 minutes instead of 1. Approved.
 - v1.20 (2026-12-28, Phase 16 slice A): the frame test can run with the look-only city all round, from two cameras more, and with another town (BENCH-11). The plain test is unchanged, so its figures stay comparable. **Cost:** none in the app. Approved.

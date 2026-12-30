@@ -22,6 +22,8 @@ export function randomBlockSpec(type: BlockTypeId, id: number, rng: () => number
 
 /** Kept between two blocks of one building (m): they touch, and never overlap. */
 const JOINT = 0.05;
+/** How far outside a wall what comes off it starts (m): gutters, glass and brick all lie within this. */
+const INNER_REACH = 0.25;
 /** A school's rear wing, behind the front one: shorter, to stay on its plot. */
 const REAR_WING = 0.72;
 /** A mall's side wings, of the main hall's length. */
@@ -53,6 +55,21 @@ function crown(p: BlockSpec, on: BlockSpec): void {
 
 /** A random building of a kind (Spec 22 v1.7): its blocks, with ids from `id` on, the first at (x, z).
  *  `plan`: what a town plan fixes of its first block. */
+/** The same blocks, each knowing which others stand right against it (within half a meter), of its own building or an attached one. */
+export function withBeside(blocks: readonly BlockSpec[]): BlockSpec[] {
+  return blocks.map((b) => {
+    const near = blocks.flatMap((o) => {
+      if (o === b || Math.abs(o.x - b.x) > 200 || Math.abs(o.z - b.z) > 200) return [];
+      const [at, t, turn] = [worldToBlock(b, o.x, 0, o.z), BLOCK_TYPES[o.type], o.yaw - b.yaw];
+      const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+      if (Math.abs(at.x) > (b.width + o.width * c + o.depth * s) / 2 + 0.5 || Math.abs(at.z) > (b.depth + o.width * s + o.depth * c) / 2 + 0.5) return [];
+      const height = (o.elevation ?? t.unit?.floor ?? 0) + (o.stories ?? 1) * t.height;
+      return [{ x: at.x, z: at.z, turn, width: o.width, depth: o.depth, height, rise: ((t.pitch ?? 0) * o.depth) / 2 }];
+    });
+    return near.length ? { ...b, beside: near } : b;
+  });
+}
+
 export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard", plan?: { stories?: number; maxDepth?: number; maxWidth?: number }): BlockSpec[] {
   const list = BUILDING_KINDS[kind].map((t, k) => randomBlockSpec(t, id + k, rng, x, z, yaw, cls));
   if (plan?.stories) list[0]!.stories = plan.stories;
@@ -223,6 +240,25 @@ export const glassOf = (t: BlockType, face: number, ground: boolean): { width: n
 /** Its width in a bay this long (m): a curtain wall's runs nearly from column to column. */
 const glassWidth = (t: BlockType, face: number, ground: boolean, len: number): number => Math.min(glassOf(t, face, ground).width, len * (t.family === "framed" ? 0.95 : 0.8));
 
+/** Is a place in this block's frame inside one that stands beside it? */
+const inBeside = (spec: BlockSpec, x: number, y: number, z: number): boolean =>
+  (spec.beside ?? []).some((o) => {
+    const l = worldToBlock({ x: o.x, z: o.z, yaw: o.turn }, x, y, z);
+    return Math.abs(l.x) < o.width / 2 && Math.abs(l.z) < o.depth / 2 && y < o.height + o.rise * (1 - (2 * Math.abs(l.z)) / o.depth);
+  });
+
+/** What a bay has none of (BAY bits): what would be just outside its wall, inside a neighbor. */
+function innerOf(spec: BlockSpec, face: number, u: number, len: number, foot: number, eave: number, parapet: number): number {
+  const n = LOCAL_NORMALS[face]!;
+  // (Also where a neighbor stands behind only some of it: what comes off starts anywhere along it.)
+  const behind = (y: number) =>
+    [-0.45, -0.2, 0, 0.2, 0.45].some((k) => {
+      const c = bayCenter(spec, { face, u: u + k * len }, 0);
+      return inBeside(spec, c.x + INNER_REACH * n.x, y, c.z + INNER_REACH * n.z);
+    });
+  return ([0.1, 0.5, 0.9].some((k) => behind(foot + k * (eave - foot))) ? BAY.glass | BAY.veneer | BAY.wall : 0) | (behind(eave + parapet - 0.05) ? BAY.trim | BAY.parapet : 0);
+}
+
 export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   const t = BLOCK_TYPES[spec.type];
   const { nx, nz } = bayCounts(spec);
@@ -305,7 +341,9 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       const ix = face === 0 ? nx - 1 : face === 2 ? 0 : face === 3 ? k : nx - 1 - k;
       const iz = face === 1 ? nz - 1 : face === 3 ? 0 : face === 0 ? k : nz - 1 - k;
       const door = ground && hasDoor(t, face, k, n, spec.docks);
-      const glass = !door && hasGlass(t, face, k, story === 0);
+      const foot = floorY + (stories - 1 - story) * h;
+      const inner = spec.beside ? innerOf(spec, face, u, len, foot, foot + h, t.parapet) : 0;
+      const glass = !door && !(inner & BAY.glass) && hasGlass(t, face, k, story === 0);
       const braces: number[] = [];
       if (len / 2 <= h) {
         if (k === 0) braces.push(story * ring + firstOf[(face + 3) % 4]! + countOf[(face + 3) % 4]! - 1);
@@ -331,6 +369,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
         canopy: ground && t.canopy > 0 && face === 3 && (!t.canopyBays || Math.abs(k - Math.floor(n / 2)) < t.canopyBays / 2),
         braces,
         end: k === 0 || k === n - 1,
+        ...(inner ? { inner } : {}),
         glassArea: glass ? glassWidth(t, face, ground, len) * glassOf(t, face, ground).height : 0,
         doorArea: door ? t.door.width * t.door.height : 0,
         area,

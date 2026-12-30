@@ -86,8 +86,13 @@ const STILL: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 const NOSE: Vec3 = Object.freeze({ x: 1, y: 0, z: 0 });
 /** Ground extent (m), as the detail zone's. */
 const GROUND_HALF = 10000;
-/** …and under a generated town, for paths of 50 km and what flies on from their ends. */
+/** …and under a generated town: as far as paths of 20 km go and what flies on from their ends. */
 const LONG_GROUND = 40000;
+
+/** The ground: a box under the hand-made towns; an endless plane under a generated one (Spec 04 v3.24, DEB-58). Against a box of 80 km the library's single
+ *  precision now and then puts a treetop's crown meters deep into it, and throws it out at up to 460 m/s. */
+export const groundDesc = (plane: boolean): RAPIER.ColliderDesc =>
+  plane ? new RAPIER.ColliderDesc(new RAPIER.HalfSpace({ x: 0, y: 1, z: 0 })) : RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0);
 
 interface Heavy {
   p: Piece;
@@ -343,7 +348,7 @@ export class HeavyDebris implements HeavySink {
     this.world.timestep = dt;
     this.world.integrationParameters.numSolverIterations = HEAVY.solverIterations;
     this.events = new RAPIER.EventQueue(true);
-    this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(this.groundHalf, 20, this.groundHalf).setTranslation(0, -20, 0).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS)).handle;
+    this.ground = this.world.createCollider(groundDesc(later).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS)).handle;
     this.indexById = new Map([...buildings.map((b, i) => [b.id, i] as const), ...blocks.map((b, j) => [b.id, FIRST_BLOCK + j] as const)]);
     this.typed = blocks.length || later ? new BlockGrid() : null;
     for (const b of blocks) this.typed!.add(b);

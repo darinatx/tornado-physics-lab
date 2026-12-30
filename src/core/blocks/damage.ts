@@ -64,17 +64,19 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   const ring = bays.length / L.stories;
   /** The roof's cells, but for those a penthouse stands on. */
   const lid = cells.filter((c) => !c.story && !c.covered).length;
-  count("trim", ring);
+  /** Bays of the top story that have this part: not where another of the building's blocks stands against them. */
+  const outer = (bit: number) => bays.filter((w) => !w.story && !((w.inner ?? 0) & bit)).length;
+  count("trim", outer(BAY.trim));
   count("glass", bays.filter((w) => w.glass).length);
   count("door", bays.filter((w) => w.door).length);
-  if (t.parapet > 0) count("parapet", ring); // over the top story's walls
+  if (t.parapet > 0) count("parapet", outer(BAY.parapet)); // over the top story's walls
   count("canopy", bays.filter((w) => w.canopy).length);
   count("cover", lid);
   count("deck", lid);
   count("roof", lid);
   count("floor", cells.filter((c) => c.story).length);
   count("purlin", lid);
-  count("veneer", bays.length);
+  count("veneer", bays.filter((w) => !((w.inner ?? 0) & BAY.veneer)).length);
   if (t.spire) count("spire", 1);
   if (t.unit) for (const p of ["slide", "roll", "shell", "chassis", "wreck"] as const) total[p] = 1;
   count("hvac", cells.filter((c) => c.hvac).length);
@@ -115,8 +117,8 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     capWall: each(bays, (w) => cap(metal ? "panel" : endWall(w.face) ? "endWall" : "wall")),
     capGlass: each(bays, (w) => (w.glass ? cap("glass") : Infinity)),
     capDoor: each(bays, (w) => (w.door ? cap("door") : Infinity)),
-    capParapet: each(bays, (w) => (t.parapet > 0 && !w.story ? cap("parapet") : Infinity)),
-    capTrim: each(bays, (w) => (w.story ? Infinity : cap("trim"))),
+    capParapet: each(bays, (w) => (t.parapet > 0 && !w.story && !((w.inner ?? 0) & BAY.parapet) ? cap("parapet") : Infinity)),
+    capTrim: each(bays, (w) => (w.story || (w.inner ?? 0) & BAY.trim ? Infinity : cap("trim"))),
     capCanopy: each(bays, (w) => (w.canopy ? cap("canopy") : Infinity)),
     capCover: each(cells, (c) => (c.story || c.covered ? Infinity : cap("cover"))),
     capDeck: each(cells, (c) => (c.story || c.covered ? Infinity : cap(metal ? "panel" : "deck"))),
@@ -126,7 +128,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     capAnchor: each(L.frames, () => cap("anchorage")),
     capFrame: framed ? Float32Array.of(cap("frame")) : each(L.frames, () => cap("frame")),
     capBracing: L.frames.length ? cap("bracing") : Infinity,
-    capVeneer: each(bays, () => (caps.veneer !== undefined ? cap("veneer") : Infinity)),
+    capVeneer: each(bays, (w) => (caps.veneer !== undefined && !((w.inner ?? 0) & BAY.veneer) ? cap("veneer") : Infinity)),
     capSpire: t.spire ? cap("spire") : Infinity,
     capTies: t.unit ? tieForce(spec.width, cap("ties")) : 0,
     capTrip: t.unit ? Math.min(1, cap("trip")) : 1,

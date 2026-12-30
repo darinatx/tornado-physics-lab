@@ -9,7 +9,7 @@ import { STREETS } from "../../config/terrain";
 import { TREES } from "../../config/trees";
 import { TILE, TOWN_LOTS, TOWN_ROADS, TOWN_STREETS as T } from "../../config/towns";
 import type { Age } from "../../config/towns";
-import { blockToWorld } from "../../core/blocks/layout";
+import { blockToWorld, withBeside } from "../../core/blocks/layout";
 import { columns, frontDoorX } from "../../core/damage/layout";
 import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
@@ -323,7 +323,11 @@ export type Room = ReturnType<typeof roomOf>;
 export function layTile(p: TilePlan, i: number, j: number): Tile {
   const { graph, streets, circles, edges, ways, crossings, stretches, corners, curbs } = roomOf(p, i, j);
   // Buildings with lots of their own come first: homes keep off them.
-  const sites = p.sitesOf?.(i, j) ?? [];
+  const planned = p.sitesOf?.(i, j) ?? [];
+  // (Copies: the plan stays as it is, whichever tile is laid first.)
+  const blocks = withBeside(planned.flatMap((s) => s.blocks));
+  let taken = 0;
+  const sites = planned.map((s) => ({ ...s, blocks: blocks.slice(taken, (taken += s.blocks.length)) }));
   const age = p.ageAt(i, j);
   // Before 1950 homes face the main roads too.
   const faced: HomeStreet[] =

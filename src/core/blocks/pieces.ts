@@ -279,6 +279,8 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
     const p = bayCenter(b, w, y);
     return { x: p.x + tl.x * u + nl.x * off, y, z: p.z + tl.z * u + nl.z * off };
   };
+  /** Pushed in, or another block stands behind it (Spec 22 v1.25). */
+  const inward = rec.sign > 0 || !!((w.inner ?? 0) & BAY.wall);
   const o = bayOpening(b, rec.index);
   switch (rec.part) {
     case "trim":
@@ -289,7 +291,7 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       share("glass", 2, mass, () => at(spread(o!.half), o!.y0 + rng() * (o!.y1 - o!.y0), 0.1), along, n, false);
       break;
     case "parapet": {
-      const d = rec.sign > 0 ? -1 : 1;
+      const d = inward ? -1 : 1;
       const def = sheet("Parapet section", d < 0 ? between(b, w.len) : less(w.len), t.parapet, t.wallThickness, mass);
       out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, b.height + t.parapet / 2 + 0.02, d * (t.wallThickness + CLEAR)), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.parapet } });
       break;
@@ -304,13 +306,13 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
     }
     case "door": {
       const def = sheet(t.di === 15 || t.di === 16 ? "Exit door" : "Overhead door", t.door.width, t.door.height, 0.05, mass);
-      const d = rec.sign > 0 ? -1 : 1;
+      const d = inward ? -1 : 1;
       out.push({ kind: "garageDoor", def, represents: 1, color: DEBRIS_COLORS.garagePanel!, pos: at(0, t.door.height / 2 + 0.02, d * (t.wallThickness / 2 + 0.025 + CLEAR)), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.door.height } });
       break;
     }
     case "panel": {
       const step = w.len / SECTIONS;
-      const d = rec.sign > 0 ? -1 : 1;
+      const d = inward ? -1 : 1;
       const h = d < 0 ? roomHeight(b) : b.height;
       const def = sheet("Metal wall panels", d < 0 ? between(b, step) : less(step), h, THICK.sheets, mass / SECTIONS);
       const off = d > 0 ? (t.wallThickness + THICK.sheets) / 2 + CLEAR : 0;
@@ -322,7 +324,7 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       // A length of wall or a tilt-up panel falls as one slab about its base, inward when it was
       // pushed in. It fits the room it falls in, or comes off outward from just outside the
       // building (v1.11): as large as its bay it stuck between what still stood around it.
-      const d = rec.sign > 0 ? -1 : 1;
+      const d = inward ? -1 : 1;
       const h = d < 0 ? roomHeight(b) : b.storyHeight;
       const off = d > 0 ? t.wallThickness + CLEAR : 0;
       // (A curtain wall's comes off a panel at a time.)

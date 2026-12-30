@@ -13,7 +13,9 @@ import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
 import { FIRST_BLOCK } from "../../src/sim/changes";
-import { HeavyDebris } from "../../src/sim/heavyDebris";
+import { groundDesc, HeavyDebris } from "../../src/sim/heavyDebris";
+import { buildTreeBody } from "../../src/sim/treeBody";
+import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { exactHouse } from "../houseHelpers";
@@ -1648,5 +1650,51 @@ describe("Spec 04 v3.16 — the heavy world leaves out what can't matter", () =>
     h.step(air(0), "open", 40 * DT);
     expect(near.off(FIRST_BLOCK)).toEqual([]);
     h.dispose();
+  });
+});
+
+describe("the ground of a generated town", () => {
+  beforeAll(initRapier);
+
+  /** Treetops lying on a ground, pushed to and fro by up to 0.8 of their weight: how many get faster than 20 m/s (each set down again). */
+  const thrown = (ground: RAPIER.ColliderDesc, seconds: number): number => {
+    const w = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    w.timestep = DT;
+    w.integrationParameters.numSolverIterations = HEAVY.solverIterations;
+    w.createCollider(ground.setFriction(HEAVY.friction).setCollisionGroups(0x0001ffff));
+    const rng = createRng(5);
+    const tops = Array.from({ length: 400 }, (_, k) => {
+      const stemLen = 7 + 8 * rng();
+      const crownWidth = stemLen * (0.45 + 0.35 * rng());
+      const crownFrom = rng() < 0.5 ? 0 : 0.2 * stemLen;
+      const t: TreeBody = { tree: k, stemLen, stemDia: 0.25, stemMass: 230, crownFrom, crownLen: stemLen - crownFrom, crownWidth, crownMass: 110, crownCda: 10, pine: rng() < 0.5 };
+      const turn = 2 * Math.PI * rng();
+      const pos = { x: 45 * (k % 20) - 450, y: 5, z: 45 * Math.floor(k / 20) - 450 };
+      const { body, mass } = buildTreeBody(w, t, { pos, q: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], vel: { x: 0, y: 0, z: 0 }, angVel: { x: 0, y: 0, z: 0 } }, { ...HEAVY, threshold: 1e9, hooks: false });
+      return { body, weight: mass * 9.81, turn, phase: 6 * rng() };
+    });
+    let n = 0;
+    for (let k = 0; k < seconds / DT; k++) {
+      for (const o of tops) {
+        const f = o.weight * (0.3 + 0.35 * Math.sin(k / 25 + o.phase) + 0.15 * Math.sin(k / 7 + 2 * o.phase));
+        o.body.resetForces(false);
+        o.body.addForce({ x: f * Math.cos(o.turn + k / 400), y: 0.2 * f, z: f * Math.sin(o.turn + k / 400) }, true);
+      }
+      w.step();
+      for (const { body } of tops) {
+        const v = body.linvel();
+        if (Math.hypot(v.x, v.y, v.z) < 20) continue;
+        n++;
+        body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
+    }
+    w.free();
+    return n;
+  };
+
+  test("DEB-58: no treetop is thrown by the ground it lies on; on a box 80 km wide some are", () => {
+    expect(thrown(RAPIER.ColliderDesc.cuboid(40_000, 20, 40_000).setTranslation(0, -20, 0), 25)).toBeGreaterThan(0);
+    expect(thrown(groundDesc(true), 25)).toBe(0);
   });
 });

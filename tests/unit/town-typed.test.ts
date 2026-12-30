@@ -2,7 +2,14 @@
  * Spec 24, slice D: typed buildings of a generated town in a storm: they join with their tile, under numbers of their own.
  */
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import type { BlockBuilding } from "../../src/core/blocks/types";
+import { BLOCK_TYPES } from "../../src/config/blockTypes";
+import { insideBlock } from "../../src/core/blocks/contact";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { blockToWorld } from "../../src/core/blocks/layout";
+import { blockPieces } from "../../src/core/blocks/pieces";
+import type { BlockBuilding, BlockFailure, BlockSpec } from "../../src/core/blocks/types";
+import { createRng } from "../../src/core/math/rng";
+import { pointToWorld } from "../../src/core/impact/envelope";
 import { effZ0At } from "../../src/core/terrain/roughness";
 import { FIRST_BLOCK } from "../../src/sim/changes";
 import { HeavyEngine } from "../../src/sim/heavyEngine";
@@ -96,5 +103,53 @@ describe("typed buildings in a town built as it comes", () => {
     expect(run.sim.debris.pieces.length + run.sim.debris.settled.length).toBeGreaterThan(300);
     expect(most).toBe(0);
     expect(run.alarms).toEqual([]);
+  });
+});
+
+describe("blocks that stand right against each other", () => {
+  /** How many pieces of what a wall carries (gutters, glass, brick, parapet), and of the wall itself falling out, start inside another block; and how many were looked at. */
+  const inside = (group: readonly BlockBuilding[]): [number, number] => {
+    let [n, all] = [0, 0];
+    for (const b of group)
+      for (const [part, cap] of [["trim", b.capTrim], ["glass", b.capGlass], ["veneer", b.capVeneer], ["parapet", b.capParapet], ["wall", b.capWall]] as const)
+        for (let index = 0; index < b.bays.length; index++) {
+          if (cap[index] === Infinity) continue;
+          const rec: BlockFailure = { part, index, time: 0, load: 1, capacity: 1, mph: 90, wind: { x: 40, y: 0, z: 0 }, sign: -1 };
+          for (const p of blockPieces(b, rec, createRng(index))) {
+            all++;
+            if (group.some((o) => o !== b && insideBlock(o, pointToWorld(b, p.pos)))) n++;
+          }
+        }
+    return [n, all];
+  };
+
+  test("BLDG-33: in 20 small towns nothing of a wall starts out inside the block it stands against: churches, schools and attached shops; without the rule much does", () => {
+    const rows: (readonly BlockSpec[])[] = [];
+    for (let k = 1; k <= 20; k++) {
+      const w = wholeTown(`small:${k}`);
+      for (let j = 0; j < w.n; j++)
+        for (let i = 0; i < w.n; i++) {
+          // (Those that stand together, each with all it touches.)
+          const left = new Set(w.built(i, j) ? w.tile(i, j).blocks.filter((s) => s.beside) : []);
+          for (const s of left) {
+            const row = [s];
+            left.delete(s);
+            for (const a of row) for (const o of left) if (a.beside!.some((q) => Math.hypot(blockToWorld(a, q.x, 0, q.z).x - o.x, blockToWorld(a, q.x, 0, q.z).z - o.z) < 0.01)) row.push(o), left.delete(o);
+            expect(row.length).toBeGreaterThan(1);
+            rows.push(row);
+          }
+        }
+    }
+    const types = new Set(rows.flat().map((s) => s.type));
+    for (const t of ["churchNave", "churchSteeple", "schoolWing", "schoolGym", "lowRise"] as const) expect(types.has(t), t).toBe(true);
+    let [without, looked] = [0, 0];
+    for (const row of rows) {
+      const [n, all] = inside(row.map((s) => createBlockBuilding(s)));
+      expect(n, row.map((s) => BLOCK_TYPES[s.type].label).join(", ")).toBe(0);
+      looked += all;
+      without += inside(row.map(({ beside: _, ...s }) => createBlockBuilding(s)))[0];
+    }
+    expect(looked).toBeGreaterThan(20_000);
+    expect(without).toBeGreaterThan(5 * rows.length);
   });
 });

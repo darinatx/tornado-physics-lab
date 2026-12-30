@@ -63,7 +63,7 @@ export function onTheMove(sim: Sim): Tracked[] {
   const tracked: Tracked[] = [];
   for (const q of sim.debris.pieces) {
     if (q.hidden || q.resting) continue;
-    const own = { source: q.tree?.pole !== undefined ? "pole" : "debris", label: q.def.label, from: q.sourceId };
+    const own = { source: q.tree?.pole !== undefined ? "pole" : q.rigid ? "heavy" : "debris", label: q.def.label, from: q.sourceId };
     if (q.tree) stemProbes(q.pos, q.q, q.tree.stemLen).forEach((pos, k) => tracked.push({ key: `${q.id}:${k}`, ...own, pos }));
     else tracked.push({ key: `${q.id}`, ...own, pos: q.pos });
   }

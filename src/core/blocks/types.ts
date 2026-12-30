@@ -37,6 +37,20 @@ export interface BlockSpec {
   entries?: readonly Entry[];
   /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
   group?: number;
+  /** What stands right against it, in its own frame: blocks of its building, or an attached shop (generated towns; Spec 22 v1.25). */
+  beside?: readonly BesideBlock[];
+}
+
+export interface BesideBlock {
+  readonly x: number;
+  readonly z: number;
+  /** Its turn against this one's (rad). */
+  readonly turn: number;
+  readonly width: number;
+  readonly depth: number;
+  /** Height of its walls, and of its ridge above them, along its own X (m). */
+  readonly height: number;
+  readonly rise: number;
 }
 
 /** Wall bay state bits. */
@@ -70,6 +84,8 @@ export interface WallBay {
    *  bays), or a cross wall (−1 − index), or null. */
   readonly braces: readonly number[];
   readonly end: boolean;
+  /** What it has none of, since another block stands against it there (BAY bits); `wall`: its wall falls into its own building. */
+  readonly inner?: number;
   /** Openings' areas and the bay's own (m²). */
   readonly glassArea: number;
   readonly doorArea: number;
