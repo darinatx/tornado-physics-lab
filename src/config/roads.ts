@@ -19,6 +19,9 @@ export const ROAD_CLASSES = {
   divided: { half: 12.8, curb: false },
   /** One lane of 4.3 m, shoulders of 1.2 and 2.4 m (TxDOT). */
   ramp: { half: 3.95, curb: false },
+  /** A highway that is a small town's main street: the same width between curbs, two 12 ft lanes and cars parked at 8 ft along both curbs where its shoulders were (40 ft, common for
+   *  main streets on state highways; TxDOT's parking lanes are 7 to 10 ft). */
+  main: { half: 6.1, curb: true },
 } as const;
 export type RoadClassId = keyof typeof ROAD_CLASSES;
 

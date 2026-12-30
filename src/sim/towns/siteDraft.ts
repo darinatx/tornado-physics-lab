@@ -13,7 +13,7 @@ import type { DriveLine, Pad, PadKind } from "../../core/terrain/roads";
 import { pickClass } from "../city";
 import type { Draws } from "./draws";
 
-export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall";
+export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park";
 
 /** A strip of a lot; stalls with who parks there: how many of them are taken at the building's end of the lot and at the far one, and whether by
  *  trailers. */
@@ -24,6 +24,17 @@ export interface LotPad extends Pad {
   readonly walk?: true;
   /** School buses stand along it, one behind the other. */
   readonly buses?: true;
+  /** The share of such places by a mobile home with a car on it, its nose along the strip. */
+  readonly car?: number;
+}
+
+/** A stretch of the road's curb with cars along it: where it begins, the way they point, how long it is. */
+export interface CurbRow {
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  length: number;
 }
 
 export interface Site {
@@ -40,6 +51,8 @@ export interface Site {
   ways: DriveLine[];
   /** Where trees stand on its lawns: never in a lot. */
   trees: { x: number; z: number }[];
+  /** Where cars stand at the road's own curb. */
+  curbside?: CurbRow[];
   /** Homes in it, and the stalls it needs by the table in Spec 24. */
   homes: number;
   needs: number;
@@ -66,6 +79,7 @@ export class Draft {
   readonly pads: LotPad[] = [];
   readonly ways: DriveLine[] = [];
   readonly trees: { x: number; z: number }[] = [];
+  readonly curbside: CurbRow[] = [];
   /** Stalls so far, trailers' places not among them. */
   stalls = 0;
   /** Stalls in a row before an island. */
@@ -84,7 +98,7 @@ export class Draft {
   }
 
   /** A strip over this rectangle. */
-  fill(kind: PadKind, x0: number, z0: number, x1: number, z1: number, more: Pick<LotPad, "walk" | "buses"> = {}): void {
+  fill(kind: PadKind, x0: number, z0: number, x1: number, z1: number, more: Pick<LotPad, "walk" | "buses" | "car"> = {}): void {
     if (x1 - x0 < EPS || z1 - z0 < EPS) return;
     this.pads.push(
       x1 - x0 > z1 - z0
@@ -138,9 +152,16 @@ export class Draft {
       const [u, v] = [(x - p.x) * p.dx + (z - p.z) * p.dz, (x - p.x) * p.dz - (z - p.z) * p.dx];
       return u > less && u < p.length - less && Math.abs(v) < p.half - less;
     };
-    const plain = this.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete");
-    const isles = this.pads.filter((p) => p.kind === "island");
-    for (const p of isles) {
+    const box = (p: LotPad) => {
+      const [u, v] = [Math.abs(p.dx) * p.half + p.length * Math.abs(p.dz), Math.abs(p.dz) * p.half + p.length * Math.abs(p.dx)];
+      return { x0: p.x - v, x1: p.x + v, z0: p.z - u, z1: p.z + u };
+    };
+    const boxed = (kinds: readonly PadKind[]) => this.pads.filter((p) => kinds.includes(p.kind)).map((p) => ({ p, b: box(p) }));
+    const [paved, green] = [boxed(["asphalt", "concrete"]), boxed(["island"])];
+    for (const { p, b: own } of green) {
+      // (Only what lies at its edge can matter.)
+      const near = (l: typeof paved) => l.filter(({ b }) => b.x0 < own.x1 + 0.5 && b.x1 > own.x0 - 0.5 && b.z0 < own.z1 + 0.5 && b.z1 > own.z0 - 0.5).map((o) => o.p);
+      const [plain, isles] = [near(paved), near(green)];
       const [cx, cz] = [p.x + (p.length / 2) * p.dx, p.z + (p.length / 2) * p.dz];
       // How far each side goes on: ahead, back, to the left, to the right.
       const past = [0, 0, 0, 0];
@@ -330,7 +351,7 @@ export class Draft {
       .filter((p) => p.kind === "asphalt" || p.kind === "concrete")
       .map((p) => ({ x: p.x + (p.dx * p.length) / 2, z: p.z + (p.dz * p.length) / 2, a: (Math.abs(p.dx) * p.length) / 2 + Math.abs(p.dz) * p.half + greenPaved, b: (Math.abs(p.dz) * p.length) / 2 + Math.abs(p.dx) * p.half + greenPaved }));
     // (And of its ways in, across the lawn before the lot.)
-    const all = [...walls, ...paved, ...this.ways.map((v) => ({ x: v.x, z: 0, a: v.half + greenPaved, b: LOTS.lawn + greenPaved }))];
+    const all = [...walls, ...paved, ...this.ways.map((v) => (v.dx ? { x: v.x + LOTS.lawn * v.dx, z: v.z, a: LOTS.lawn, b: v.half + greenPaved } : { x: v.x, z: 0, a: v.half + greenPaved, b: LOTS.lawn + greenPaved }))];
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) {
         const [x, z, on] = [-w / 2 + ((i + r.in(0.15, 0.85)) * w) / nx, ((j + r.in(0.15, 0.85)) * d) / nz, r.is(thick)];
@@ -345,6 +366,10 @@ export class Draft {
     if (!on) throw new Error(`a way in at ${x.toFixed(1)} that leads to no pavement`);
     // (From a little way into the lot, so that no seam shows.)
     this.ways.push({ x, z: from + LOTS.islandPast, dx: 0, dz: -1, half, lot: on.kind as "asphalt" | "concrete" });
+  }
+  /** One on the side street at its left (−1) or right (1) edge, from a lot of asphalt whose lane comes there `z` m back from the front line. */
+  sideWay(side: 1 | -1, z: number): void {
+    this.ways.push({ x: side * (this.w / 2 - LOTS.lawn - LOTS.islandPast), z, dx: side, dz: 0, half: LOTS.wayHalf, lot: "asphalt" });
   }
 
   /** Turned to its road, its left and right changed over if `mirror`. */
@@ -371,6 +396,7 @@ export class Draft {
       pads: this.pads.map((p) => ({ ...turn(p), ...(p.spine ? { spine: m * p.spine } : {}) })),
       ways: this.ways.map(turn),
       trees: this.trees.map(put),
+      ...(this.curbside.length ? { curbside: this.curbside.map(turn) } : {}),
       homes,
       needs,
     };

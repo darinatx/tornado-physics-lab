@@ -11,6 +11,8 @@ import type { Path, Seen } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import { randomHouseSpec, twoStorySpec } from "../city";
 import type { Draws } from "./draws";
+import { fromSite } from "./sites";
+import type { Site } from "./sites";
 
 /** A road or street and half the width one has to keep off it (m). */
 export interface Paved {
@@ -157,10 +159,11 @@ export interface Ground {
   clear(x: number, z: number): number;
 }
 
-/** The homes of a tile. `ground`: the plan's land, where there is one. */
-export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, frontOf: (b: HouseSpec) => Front, ground?: Ground): Home[] {
+/** The homes of a tile. `ground`: the plan's land, where there is one; `sites`: the land of its other buildings, which homes, their lots, drives and walks keep off. */
+export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, frontOf: (b: HouseSpec) => Front, ground?: Ground, sites: readonly Site[] = []): Home[] {
   const out: Home[] = [];
   const placed = new Places<Home>(40);
+  const lands = sites.map((s) => ({ s, land: slab({ x: s.x, z: s.z, yaw: s.yaw }, -s.w / 2, s.w / 2, 0, s.d) }));
   // (Every home has a garage: the user's decision, Spec 24.)
   const draw = (): HouseSpec => {
     const one = { ...randomHouseSpec(id0 + out.length, r), hasGarage: true };
@@ -188,6 +191,11 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
     // (Round a circle the curb falls away to the sides.)
     const far = -out_ - (side ? 1 : 4);
     const strips = [slab(b, front.u - front.half, front.u + front.half, far, -d), slab(b, front.u, front.door + STREETS.walkHalf, front.straight ? far : -d - ROADS.walkBed - 2 * STREETS.walkHalf, -d)];
+    for (const { s, land } of lands) {
+      if (!parted(own, land, L.fromSite) || !strips.every((p) => parted(p, land, L.fromSite))) return false;
+      // (Nor on a way in, between its lot and the road.)
+      for (const v of s.ways) if (!parted(own, wayOf(v), 0) || !strips.every((p) => parted(p, wayOf(v), 1))) return false;
+    }
     const past = (o: Home) => Math.abs(o.own.c * own.c + o.own.s * own.s) > 0.995 || (strips.every((p) => parted(p, o.own, 0) && o.strips.every((q) => parted(p, q, L.driveApart))) && o.strips.every((q) => parted(q, own, 0)));
     if (!placed.every(b.x, b.z, 46, past)) return false;
     const h: Home = { x: b.x, z: b.z, spec: b, street, s, side, own, strips };
@@ -231,12 +239,15 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
       }
     }
   }
-  lotsOf(out, placed, curbs, ground);
+  lotsOf(out, placed, curbs, ground, sites);
   return out;
 }
 
+/** A site's way in as far as a road may be from its lot. */
+const wayOf = (v: Site["ways"][number]): Slab => ({ x: v.x + (v.dx * ROADS.driveMost) / 4, z: v.z + (v.dz * ROADS.driveMost) / 4, c: v.dx, s: -v.dz, w: ROADS.driveMost / 4, d: v.half + STREETS.flare });
+
 /** The lots: to the sides half the way to the homes there, behind half the way to whatever stands or runs there. */
-function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex, ground?: Ground): void {
+function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex, ground?: Ground, sites: readonly Site[] = []): void {
   for (const h of homes) {
     const b = h.spec;
     const [w, d] = [b.width / 2, b.depth / 2];
@@ -267,7 +278,8 @@ function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex, ground?: 
         if ((u - a) ** 2 + (v - e) ** 2 < room * room) return true;
       }
       const [x, z] = [b.x + u * c + v * n, b.z - u * n + v * c];
-      const room = Math.min(curbs.at(x, z) - strip, ground ? ground.clear(x, z) : Infinity);
+      let room = Math.min(curbs.at(x, z) - strip, ground ? ground.clear(x, z) : Infinity);
+      for (const s of sites) room = Math.min(room, fromSite(s, x, z) || -1);
       if (room > 1) known.push([u, v, room - 1e-6]);
       return room >= 0;
     };

@@ -19,7 +19,8 @@ import { curbDistance, onDrive, STALL_PITCH } from "../core/terrain/paving";
 import { pushedIn } from "../core/vehicles/crush";
 import type { Paved, Paving } from "../core/terrain/paving";
 import type { Pad } from "../core/terrain/roads";
-import type { LotPad } from "./towns/sites";
+import { LOTS } from "../config/towns";
+import type { Site } from "./towns/sites";
 import { CITY } from "./city";
 import { blockRect, mixedTownPlan } from "./mixedTown";
 import type { HandTownId, PavedLot, Rect, TownPlan } from "./mixedTown";
@@ -180,7 +181,7 @@ export function stallsOf(p: Pad): Stall[] {
 /** Do trucks back up to this building's doors? (A fire station's are not for them.) */
 export const truckDocks = (b: Pick<BlockSpec, "type" | "docks">): boolean => b.type === "warehouse" || (b.type === "bigBox" && !!b.docks);
 
-export function lotVehicles(seed: number, site: { readonly blocks: readonly BlockSpec[]; readonly pads: readonly LotPad[] }): VehicleSpec[] {
+export function lotVehicles(seed: number, site: Pick<Site, "blocks" | "pads" | "curbside">): VehicleSpec[] {
   const rng = createRng(seed);
   const P = VEHICLE_PLACES;
   const out: VehicleSpec[] = [];
@@ -214,6 +215,32 @@ export function lotVehicles(seed: number, site: { readonly blocks: readonly Bloc
       const side = P.off * b;
       add(kind, "stall", s.x + s.dx * slack - s.dz * side, s.z + s.dz * slack + s.dx * side, noseYaw(way * s.dx, way * s.dz) + P.crooked * c);
     }
+  // Beside mobile homes: the nose or the tail toward the lane.
+  for (const p of site.pads) {
+    if (p.car === undefined) continue;
+    const [u, back, a, b, c] = [rng(), rng(), rng(), jitter(), jitter()];
+    const kind = pick(CARS, rng());
+    if (u >= p.car) continue;
+    const d = VEHICLES[kind];
+    const at = d.length / 2 + 0.6 + a * Math.min(2, Math.max(0, p.length - d.length - 1.2));
+    const [way, side] = [back < 0.5 ? -1 : 1, P.off * b];
+    add(kind, "driveway", p.x + at * p.dx + side * p.dz, p.z + at * p.dz - side * p.dx, noseYaw(way * p.dx, way * p.dz) + P.crooked * c);
+  }
+  // Along the road's curb before old shops: on the right-hand side, their noses the way they go.
+  for (const q of site.curbside ?? []) {
+    const { place, taken } = LOTS.curbside;
+    const n = Math.floor(q.length / place);
+    const first = (q.length - n * place) / 2;
+    for (let k = 0; k < n; k++) {
+      const [u, a] = [rng(), jitter()];
+      const kind = pick(CARS, rng());
+      if (u >= taken) continue;
+      const d = VEHICLES[kind];
+      const at = first + (k + 0.5) * place + a * Math.max(0, (place - d.length) / 2 - 0.4);
+      const out = P.fromCurb + d.width / 2;
+      add(kind, "curb", q.x + at * q.dx + out * q.dz, q.z + at * q.dz - out * q.dx, noseYaw(q.dx, q.dz));
+    }
+  }
   for (const p of site.pads.filter((q) => q.buses)) {
     const { length } = VEHICLES.bus;
     for (let at = 0.75; at + length < p.length; at += length + 1.5) {

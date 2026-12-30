@@ -148,24 +148,28 @@ export function cornerShop(r: Draws, p: Place, long: number): Site {
   return s.at("shops", p, r.is(0.5), 0, Math.round(front * depth * L.rate.shop));
 }
 
-/** A piece of an old main street: brick shops wall to wall at the back of the sidewalk, each of its own width, depth and height, and behind them their lot,
- *  with a drive to it between two of them. */
-export function mainStreetSite(r: Draws, p: Place, w: number): Site {
+/**
+ * A piece of an old main street, from the curb: brick shops wall to wall at the back of the sidewalk, each of its own width, depth and height, and behind them
+ * their lot. One gets to that by a drive between two of them, or from the street at one end or both. `ends`: whether a side street runs along its left and its
+ * right edge, so that the sidewalk goes on round that corner.
+ */
+export function mainStreetSite(r: Draws, p: Place, w: number, ends: readonly [boolean, boolean] = [false, false]): Site {
   const M = L.main;
-  const widths: number[] = [];
-  // (The drive to the lot behind, a walk beside it, and a meter to either wall.)
   const H = L.pathHalf;
-  const gap = 2 * L.wayHalf + 2 * H + 2;
-  const room = w - gap;
-  for (let left = room; left > 0; ) {
+  const [e0, e1] = ends.map((e) => (e ? M.walk : 0)) as [number, number];
+  const side = (ends[0] || ends[1]) && (w > 100 || r.is(0.6));
+  // (The drive to the lot behind, a walk beside it, and a meter to either wall.)
+  const gap = side ? 0 : 2 * L.wayHalf + 2 * H + 2;
+  const widths: number[] = [];
+  for (let left = w - gap - e0 - e1; left > 0; ) {
     const v = Math.min(left, r.in(...M.width));
     // (The last takes what is left; nothing narrower than the narrowest shop.)
     widths.push(left - v < M.width[0] ? left : v);
     left -= widths[widths.length - 1]!;
   }
-  const gate = widths.length > 2 ? r.int(1, widths.length - 1) : widths.length;
+  const gate = side ? -1 : widths.length > 2 ? r.int(1, widths.length - 1) : widths.length;
   const shops: { x: number; width: number; depth: number; stories: number }[] = [];
-  let x = -w / 2;
+  let x = -w / 2 + e0;
   let way = 0;
   const usual = r.in(...M.depth);
   widths.forEach((v, k) => {
@@ -180,14 +184,75 @@ export function mainStreetSite(r: Draws, p: Place, w: number): Site {
   // Less those at the curb; at least a dozen, and never more than one double row.
   const needs = Math.max(M.least, Math.round(floor * L.rate.shop - M.curb * (w / M.block)));
   const s = new Draft(r, w, lot + MODULE + L.side, 12);
-  const stalls = rearLot(s, way, lot, needs, a, b, L.taken.shops, true);
-  s.walk(way - L.wayHalf - 2 * H, M.walk, way - L.wayHalf, lot - 2 * H);
-  s.fill("asphalt", way - L.wayHalf, M.walk, way + L.wayHalf, lot);
+  let stalls = 0;
+  if (side) stalls = streetLot(s, r, lot, needs, a, b, ends);
+  else {
+    stalls = rearLot(s, way, lot, needs, a, b, L.taken.shops, true);
+    s.walk(way - L.wayHalf - 2 * H, M.walk, way - L.wayHalf, lot - 2 * H);
+    s.fill("asphalt", way - L.wayHalf, M.walk, way + L.wayHalf, lot);
+  }
   shops.forEach((q, k) => s.stand("lowRise", p.id + k, q.x, M.walk + q.depth / 2, FACE.road, { width: q.width, depth: q.depth, stories: q.stories }));
-  // The sidewalk before them, up to the drive on both sides.
-  s.walk(-w / 2, 0, way - L.wayHalf, M.walk);
-  if (gate < widths.length) s.walk(way + L.wayHalf, 0, w / 2, M.walk);
-  s.way(way, L.wayHalf, M.walk);
+  // The sidewalk before them, up to the drive on both sides, and round the corners as far as their walls go or the lot.
+  if (side) s.walk(-w / 2, 0, w / 2, M.walk);
+  else {
+    s.walk(-w / 2, 0, way - L.wayHalf, M.walk);
+    if (gate < widths.length || e1) s.walk(way + L.wayHalf, 0, w / 2, M.walk);
+    s.way(way, L.wayHalf, M.walk);
+  }
+  const round = (on: boolean, x0: number, x1: number, shop: { depth: number }) => {
+    if (on) s.walk(x0, M.walk, x1, side ? lot : M.walk + shop.depth);
+  };
+  round(ends[0], -w / 2, -w / 2 + e0, shops[0]!);
+  round(ends[1], w / 2 - e1, w / 2, shops[shops.length - 1]!);
+  // Cars at the curb, clear of the corners and the drive.
+  const C = L.curbside;
+  let from = -w / 2 + (ends[0] ? C.corner : 1);
+  const to = w / 2 - (ends[1] ? C.corner : 1);
+  for (const [u, v] of side ? [[to, to]] : [[way - L.wayHalf - C.drive, way + L.wayHalf + C.drive], [to, to]]) {
+    if (Math.min(u!, to) - from > C.place) s.curbside.push({ x: from, z: 0, dx: 1, dz: 0, length: Math.min(u!, to) - from });
+    from = v!;
+  }
   s.green();
   return s.at("main", p, false, 0, Math.min(needs, stalls));
+}
+
+/** The lot behind a block of shops, its near edge at `z`: one lane from the side street in, a row on both sides, right through to the other street where the shops need
+ *  that much; else closed at its far end, no longer than a dead end may be. How many stalls there are. */
+function streetLot(s: Draft, r: Draws, z: number, needs: number, a: number, b: number, ends: readonly [boolean, boolean]): number {
+  const H = L.pathHalf;
+  const right = ends[0] && ends[1] ? r.is(0.5) : ends[1];
+  /** The far row from u0 to u1, the near one from v0 to v1. */
+  const rows = (u0: number, u1: number, v0: number, v1: number) => (t: Draft) => {
+    t.rows(true, v0, v1, z + DEEP / 2, -1, L.taken.shops, { lawn: false });
+    t.rows(true, u0, u1, z + MODULE - DEEP / 2, 1, L.taken.shops);
+  };
+  /** So long a stretch from the end where the lane comes in, or from the middle on both sides. */
+  const at = (span: number): [number, number] => (right ? [b - span, b] : [a, a + span]);
+  let span = 4 * STALL + 2 * L.island;
+  const most = Math.min(L.deadEnd, b - a);
+  while (span + STALL / 2 <= most && s.count(rows(...at(span), ...at(span))) < needs) span += STALL / 2;
+  let stalls = s.count(rows(...at(span), ...at(span)));
+  if (stalls < 0.9 * needs && ends[0] && ends[1]) {
+    // Right through: the far row all the way, the near one as long as it takes.
+    let near = 4 * STALL + 2 * L.island;
+    const mid = (v: number): [number, number] => [(a + b - v) / 2, (a + b + v) / 2];
+    while (near + STALL / 2 <= b - a && s.count(rows(a, b, ...mid(near))) < needs) near += STALL / 2;
+    const [v0, v1] = mid(near);
+    stalls = s.count(rows(a, b, v0, v1));
+    rows(a, b, v0, v1)(s);
+    s.fill("asphalt", a, z + DEEP, b, z + MODULE);
+    s.fill("asphalt", v0, z, v1, z + DEEP);
+    s.heads(-s.w / 2 + L.main.walk, z - 2 * H, s.w / 2 - L.main.walk, z);
+    s.sideWay(-1, z + DEEP + AISLE / 2);
+    s.sideWay(1, z + DEEP + AISLE / 2);
+    return stalls;
+  }
+  const [u, v] = at(span);
+  rows(u, v, u, v)(s);
+  s.fill("asphalt", u, z, v, z + MODULE);
+  if (right) s.cap(true, u + L.cap - L.islandPast, z + DEEP, z + DEEP + AISLE);
+  else s.cap(true, v, z + DEEP, z + DEEP + AISLE);
+  s.heads(-s.w / 2 + (ends[0] ? L.main.walk : 0), z - 2 * H, s.w / 2 - (ends[1] ? L.main.walk : 0), z);
+  s.sideWay(right ? 1 : -1, z + DEEP + AISLE / 2);
+  return stalls;
 }

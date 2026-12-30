@@ -48,7 +48,7 @@ export const FREEWAYS = {
 } as const;
 
 /** What a piece of a town's land is for (Spec 24, How a town is made, step 5). */
-export const USE = { none: 0, homes: 1, downtown: 2, shops: 3, industry: 4, flats: 5, park: 6, mobile: 7, roomy: 8, open: 9, main: 10 } as const;
+export const USE = { none: 0, homes: 1, downtown: 2, shops: 3, industry: 4, flats: 5, park: 6, mobile: 7, roomy: 8, open: 9, main: 10, school: 11 } as const;
 export type Use = (typeof USE)[keyof typeof USE];
 
 /** How a type's land is shared out. `ages`: the share of its land built up by the end of each age; `flats`, `mobile`: shares of its homes (Published data:
@@ -182,7 +182,7 @@ export const TOWN_STREETS = {
 /** Roads of a town. */
 export const TOWN_ROADS = {
   /** Width of the strip a road lies in (Spec 24, Roads). */
-  strip: { local: 15, collector: 18.3, arterial: 36.6, country: 18.3, highway: 36.6, freeway: 92, divided: 60, ramp: 30 },
+  strip: { local: 15, collector: 18.3, arterial: 36.6, country: 18.3, highway: 36.6, freeway: 92, divided: 60, ramp: 30, main: 36.6 },
   /** Corner radius where two main roads cross (35 ft; estimate: common for turning trucks). */
   corner: 10.7,
   /** The shortest street with a line of poles, and how far a main road's stands behind its curb. */
@@ -213,6 +213,8 @@ export const TOWN_LOTS = {
   frontCurb: 7.5,
   /** A home's wall stands this much farther from a main road's strip than `sideCurb` less this (its lot ends at the strip). */
   behindStrip: 3.54,
+  /** From a home's own ground, its drive and its walk to the land of a building with a lot. */
+  fromSite: 0.5,
   /** Between two drives that aren't side by side. */
   driveApart: 1,
   /** Kept free behind each home. */
@@ -283,6 +285,12 @@ export const LOTS = {
   /** Old main streets: the sidewalk before the shops, a shop's width and depth, the least stalls behind them, and how many cars stand at the curbs round a block this
    *  long along the street. */
   main: { walk: 3.5, width: [9, 18], depth: [18, 28], least: 12, curb: 45, block: 100 },
+  /** Cars at the curb before them: a place's length (22 ft), how far from a side street's curb the first one begins, clear of a drive, and the share taken *(estimate)*. */
+  curbside: { place: 6.7, corner: 9, drive: 2.5, taken: 0.5 },
+  /** Mobile home parks: a lane's width, from it to a home and behind one, the room a home's own ground takes along the lane, the longest home, beside a home to its
+   *  car's place, that place's half width and length, how far lanes keep from the middle of the main roads round the park (the user, 2026-12-28), how deep one is at most;
+   *  shares of empty places, of double-wides and of places with a car (Spec 05, Spec 23). */
+  park: { lane: 6.4, setback: 3, behind: 1, space: 14, long: 23, beside: 0.95, car: 1.45, carLong: 10, clear: 40, deep: 160, empty: 0.1, double: 0.18, taken: 0.55 },
   /** Fire stations: doors, how wide a bay is with its door, depth, and the apron before the doors, longer than an engine (12 m). *(estimate)* */
   fire: { doors: [2, 3], bay: [7, 7.8], depth: [17, 22], apron: [13, 17] },
   /** A town hall with the police: width, depth, lawn before it. *(estimate)* */
@@ -292,6 +300,29 @@ export const LOTS = {
   school: { lawn: [5, 26], side: 9, bus: 3.4, buses: 4 },
   /** Yards of small works: between their buildings, and the buildings. */
   yard: { wide: [24, 30], width: [18, 34], depth: [14, 22] },
+} as const;
+
+/** How a small town's sites are placed (Spec 24, Slice D: the small town). Lengths in m; estimates unless a source is named. */
+export const SMALL_TOWN = {
+  /** From a street's curb to the edge of its strip, where a site's land begins. */
+  verge: 3.54,
+  /** Between two sites, between one and the edge of its piece of land; places along a road are looked at this far apart; no site is narrower or less deep. */
+  between: 5,
+  apart: 3,
+  edge: 1,
+  step: 4,
+  least: 40,
+  shallow: 30,
+  /** A church stands within this of the end of its block. */
+  corner: 30,
+  /** Tries to fill a front. */
+  tries: 14,
+  /** A block belongs to main street with this much of it on its land; one block of shops wall to wall for so many homes, at least four. */
+  main: { own: 45, homes: 260 },
+  /** People a home, and for each church (Published data: one for every 190 to 400 people in small towns, though many of those are out of town or in houses); how
+   *  deep its land may be, half a block; and as far apart as they need to be to be looked for no longer. */
+  people: 2.5,
+  church: { people: 500, deep: 58, apart: 300 },
 } as const;
 
 /** Tiles of a generated town that is built as the storm comes (Spec 24, Slice C). Lengths in m. */

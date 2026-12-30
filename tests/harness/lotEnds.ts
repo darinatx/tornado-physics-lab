@@ -77,6 +77,8 @@ export function groundOf(s: Site, step = 0.5): Ground {
   };
   const kinds = (f: (p: LotPad) => boolean) => s.pads.filter(f);
   for (const p of kinds((q) => (q.kind === "asphalt" || q.kind === "concrete") && !q.walk)) paint(p, of, 1);
+  // (A car's place by a mobile home is a stall, not a lane.)
+  for (const p of kinds((q) => q.car !== undefined)) paint(p, of, 2);
   for (const p of kinds((q) => !!q.walk)) paint(p, walk, 1);
   for (const p of kinds((q) => q.kind === "stalls")) paint(p, of, 2);
   for (const p of kinds((q) => q.kind === "island")) paint(p, of, 3);
@@ -89,7 +91,12 @@ export function openEnds(s: Site): string[] {
   const g = groundOf(s);
   const [WIDE, DEEP] = [9 / g.step, 9 / g.step];
   const at = (a: number, b: number) => (a < 0 || b < 0 || a >= g.nx || b >= g.nz ? 0 : g.of[a + b * g.nx]!);
-  const ways = s.ways.map((w) => ({ x: local(s, w.x, w.z)[0], half: w.half }));
+  // (Which way each goes and where, along the site's own axes.)
+  const ways = s.ways.map((w) => {
+    const [x, z] = local(s, w.x, w.z);
+    const [u, v] = local(s, w.x + w.dx, w.z + w.dz);
+    return { x, z, dx: Math.round(u - x), dz: Math.round(v - z), half: w.half };
+  });
   const out: string[] = [];
   for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     const done = new Set<number>();
@@ -110,7 +117,8 @@ export function openEnds(s: Site): string[] {
         let far = 0;
         while (at(ma - far * nx, mb - far * nz) === 1) far++;
         const x = (ma + 0.5) * g.step - s.w / 2;
-        if (far < DEEP || (nz < 0 && ways.some((w) => Math.abs(w.x - x) < w.half + 1))) continue;
+        const z = (mb + 0.5) * g.step;
+        if (far < DEEP || ways.some((w) => w.dx === nx && w.dz === nz && Math.abs(nx ? w.z - z : w.x - x) < w.half + 1)) continue;
         out.push(`a lane runs out into the lawn at ${x.toFixed(0)}, ${((mb + 0.5) * g.step).toFixed(0)}`);
       }
   }
@@ -170,7 +178,7 @@ export function walkFaults(s: Site): string[] {
   for (const list of parts.values()) {
     // (Small works open on their yard.)
     if (s.kind === "yard" && list.some((b) => lot.some((q) => overlap(wider(boxOfBlock(b), 0.05), q)))) continue;
-    const reached = list.some((b) => beside(b, ["warehouse", "metalBuilding", "churchNave", "churchSteeple"].includes(b.type) ? "any" : "front").some((q) => walks.some((w, k) => joined[k] && overlap(q, w))));
+    const reached = list.some((b) => beside(b, ["warehouse", "metalBuilding", "churchNave", "churchSteeple", "singleWide", "doubleWide"].includes(b.type) ? "any" : "front").some((q) => walks.some((w, k) => joined[k] && overlap(q, w))));
     if (!reached) out.push(`no walk to a building (${list[0]!.type})`);
   }
   return [...out, ...doorFaults(s)];

@@ -269,8 +269,8 @@ function withDrive(p: TilePlan, h: Home, age: Age): TileHome {
   return { ...h, garage: garageOf(b), drive: { x: b.x + u * c - (b.depth / 2) * s, z: b.z - u * s - (b.depth / 2) * c, dx: -s, dz: -c, half, walk: { off: u - door, straight } } };
 }
 
-/** Everything in tile (i, j). */
-export function layTile(p: TilePlan, i: number, j: number): Tile {
+/** A tile's streets and main roads, before anything stands along them. */
+export function roomOf(p: TilePlan, i: number, j: number) {
   const graph = tileStreets(p, i, j);
   const streets = graph.streets().map((s) => ({ ...s, path: plain(s.path) }));
   const { x, z } = cornerOfTile(p, i, j);
@@ -305,12 +305,20 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
     return { x: c.c.x + c.mid.x * out, z: c.c.z + c.mid.z * out, r: out - c.r };
   });
   const curbs = new CurbIndex(x, z, TILE, keep, [...circles.map((c) => ({ x: c.x, z: c.z, r: ROADS.circle })), ...rounded]);
+  return { x, z, graph, streets, circles, edges, ways, crossings, stretches, corners, curbs };
+}
+export type Room = ReturnType<typeof roomOf>;
+
+/** Everything in tile (i, j). */
+export function layTile(p: TilePlan, i: number, j: number): Tile {
+  const { graph, streets, circles, edges, ways, crossings, stretches, corners, curbs } = roomOf(p, i, j);
+  // Buildings with lots of their own come first: homes keep off them.
+  const sites = p.sitesOf?.(i, j) ?? [];
   const age = p.ageAt(i, j);
   // Before 1950 homes face the main roads too.
   const faced: HomeStreet[] =
     age !== 0 ? [] : edges.map((e) => ({ path: e.path, len: TILE, meets: graph.nodes.filter((n) => n.road && nearestOnPath(e.path, n.x, n.z).d < 0.05).map(() => 0), main: { side: e.inward, setback: TOWN_ROADS.strip[e.cls] / 2 + TOWN_LOTS.front, half: ROAD_CLASSES[e.cls].half } }));
-  const homes = age === null ? [] : homesOf([...streets, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b, age), p.ground).map((h) => withDrive(p, h, age));
-  const sites = p.sitesOf?.(i, j) ?? [];
+  const homes = age === null ? [] : homesOf([...streets, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b, age), p.ground, sites).map((h) => withDrive(p, h, age));
   const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls }))), ...crossings.flatMap((c) => c.stretches)], [...corners, ...crossings.flatMap((c) => c.corners)], [...homes.map((h) => h.drive), ...sites.flatMap((s) => s.ways)], sites.flatMap((s) => s.pads));
   const walls: Walls = new Places(30);
   for (const h of homes) walls.add(h);
@@ -401,7 +409,7 @@ function mainCrossings(p: TilePlan, i: number, j: number): { legs: Leg[]; stretc
       const cls = p.roadAt(alongZ, x, z);
       return cls ? [{ cls, path: [{ ...c, h, k: 0, l: 40 }] }] : [];
     });
-    return { legs, stretches: legs.flatMap((l) => curvesOf(l.path).map((curve): Stretch => ({ curve, cls: l.cls }))), corners: legs.length > 1 ? cornersAt(c, legs, TOWN_ROADS.corner) : [] };
+    return { legs, stretches: legs.flatMap((l) => curvesOf(l.path).map((curve): Stretch => ({ curve, cls: l.cls }))), corners: legs.length > 1 ? cornersAt(c, legs, legs.some((l) => l.cls === "main") ? STREETS.cornerRadius : TOWN_ROADS.corner) : [] };
   });
 }
 

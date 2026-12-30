@@ -176,7 +176,8 @@ export function planTown(type: TownType, number: number): TownPlan {
       let e = L.ages.findIndex((l) => f < l);
       if (e < 0) e = 3;
       const [x, z] = [x0 + (I + 0.5) * TILE, z0 + (J + 0.5) * TILE];
-      if (towns.some((p) => Math.hypot(p.x - x, p.z - z) < (p.main ? (metro ? 2600 : 0) : 700))) e = 0;
+      // (A small town's main street has the old grid round it on all sides.)
+      if (towns.some((p) => Math.hypot(p.x - x, p.z - z) < (p.main ? (metro ? 2600 : type === "small" ? 0.72 * TILE : 0) : 700))) e = 0;
       for (const k of own) age[k] = e;
     }
 
@@ -332,6 +333,13 @@ export function planTown(type: TownType, number: number): TownPlan {
         else if (type === "small" ? road[k]! >= 3 : !p.main || chance(su, o.i, o.j) < 0.35) take(k, USE.main);
         else if (type !== "small" && chance(sv, o.i, o.j) < 0.45) take(k, USE.flats);
       }
+    /** In small towns: that a main road does run beside it. (The half-mile roads aren't all built.) */
+    const onRoad = (k: number): boolean => {
+      if (type !== "small") return true;
+      const [i, j] = [k % n, Math.floor(k / n)];
+      const e = Math.floor(j / q) * (n / q + 1) + Math.floor(i / q);
+      return !!((i % q === 0 && plan.roads[1][e]) || (i % q === q - 1 && plan.roads[1][e + 1]) || (j % q === 0 && plan.roads[0][e]) || (j % q === q - 1 && plan.roads[0][e + n / q + 1]));
+    };
     const total = homes;
     const count = () => cells.reduce((a, k) => a + (free.has(k) ? 0 : holds(k)), 0) * A;
     // What a highway leaves too little of, or no main road comes to, is grass.
@@ -355,21 +363,27 @@ export function planTown(type: TownType, number: number): TownPlan {
     };
     const people = (share: number, u: Use) => {
       // (Homes over old shops and downtown are flats too.)
-      const same = (o: number) => o === u || (u === USE.flats && (o === USE.main || o === USE.downtown));
+      // (A small town's old middle has mostly houses behind its shops: its courts are counted by themselves.)
+      const same = (o: number) => o === u || (u === USE.flats && type !== "small" && (o === USE.main || o === USE.downtown));
       let left = share * total - cells.reduce((a, k) => a + (!free.has(k) && same(use[k]!) ? holds(k) : 0), 0) * A;
       return (k: number) => (left -= holds(k, u) * A) > -0.5 * homesOn(u, 0) * A;
     };
     // How wide what lies together is (m, estimates): works, land along creeks, fields and large lots.
     const D = metro ? { works: 2600, creek: 3400, field: 1700 } : { works: 0.42 * R, creek: 0.55 * R, field: 0.3 * R };
     // Each likes a main road; what else it likes, and a part of chance.
-    const by = (k: number) => road[k]! >= 2;
+    const by = (k: number) => road[k]! >= 2 && onRoad(k);
     // (Beside a tile's edge, where the half-mile roads run: a way out that is no neighborhood's street.)
-    const out = (o: { i: number; j: number }) => o.i % q === 0 || o.j % q === 0 || o.i % q === q - 1 || o.j % q === q - 1;
+    const out = (o: { i: number; j: number }) => (o.i % q === 0 || o.j % q === 0 || o.i % q === q - 1 || o.j % q === q - 1) && onRoad(o.j * n + o.i);
     const crossing = (o: { i: number; j: number }) => (o.i % m === 0 || o.i % m === m - 1) && (o.j % m === 0 || o.j % m === m - 1);
     give(USE.industry, (k, o) => (out(o) && rank[k]! > 0.06 ? 1 + 0.9 * noise(sv ^ 3, o.x / D.works, o.z / D.works) + (road[k]! >= 3 ? 0.22 : 0) + 0.2 * chance(su ^ 1, o.i, o.j) : 0), land(L.industry));
     give(USE.shops, (k, o) => (by(k) ? 0.2 + (crossing(o) && age[k] ? 0.45 : 0) + (road[k]! === 3 ? 0.55 : 0) + 0.6 * chance(su ^ 2, o.i, o.j) : 0), land(L.shops));
     give(USE.mobile, (k, o) => (out(o) && rank[k]! > 0.4 ? 0.1 + 0.6 * rank[k]! + 0.6 * chance(su ^ 3, o.i, o.j) : 0), people(L.mobile, USE.mobile));
     give(USE.flats, (k, o) => (by(k) ? 0.1 + 0.2 * (1 - rank[k]!) + (road[k]! >= 3 ? 0.15 : 0) + 0.2 * noise(sv ^ 5, o.x / 4000, o.z / 4000) + 0.8 * chance(su ^ 4, o.i, o.j) : 0), people(L.flats, USE.flats));
+    if (type === "small") {
+      // One school, on a piece of its own by a main road, not out at the edge nor on the highway where another will do.
+      let one = 1;
+      give(USE.school, (k, o) => (out(o) && room[k] === 1 ? 2 - Math.abs(rank[k]! - 0.35) - (road[k]! >= 3 ? 0.5 : 0) + 0.3 * chance(su ^ 6, o.i, o.j) : 0), () => one-- > 0);
+    }
     give(USE.park, (k, o) => 0.05 + chance(su ^ 5, o.i, o.j), land(L.park));
     // Open land along creeks and at the edge, large lots beyond the older parts; the rest are neighborhoods.
     let left = total - count() - [...free].reduce((a, k) => a + holds(k, USE.homes), 0) * A;

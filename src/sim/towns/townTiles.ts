@@ -5,27 +5,38 @@ import { TileLand } from "./land";
 import type { Other } from "./land";
 import type { TownPlan } from "./plan";
 import { plotsOf } from "./plots";
+import { SmallTown, storeLand } from "./smallTown";
 import type { TilePlan } from "./tile";
 
 export function townTiles(p: TownPlan): TilePlan {
   const { n, q, c, x0, z0, access } = p;
   const N = n / q;
+  const small = p.type === "small";
+  const stores = small ? storeLand(p) : new Set<number>();
   const cellAt = (x: number, z: number) => Math.floor((z - z0) / c) * n + Math.floor((x - x0) / c);
   /** Whether the streets of a neighborhood run here. (Downtown, old main streets and the flats round them have the old grid's; what stands there comes later.) */
   const own = (k: number): boolean => {
     const u = p.use[k] as Use;
+    // (In a small town its courts have land of their own, and shops along the old blocks have the grid behind them.)
+    if (small) return u === USE.homes || u === USE.roomy || u === USE.main || (u === USE.shops && !stores.has(k));
     return u === USE.homes || u === USE.roomy || u === USE.downtown || u === USE.main || (u === USE.flats && p.age[k] === 0);
   };
   const cells = (i: number, j: number) => Array.from({ length: q * q }, (_, k) => (j * q + Math.floor(k / q)) * n + i * q + (k % q));
   const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < N && j < N;
-  return {
+  /** Whether a tile's edge lies along a small town's main street. */
+  const main = (alongZ: boolean, i: number, j: number): boolean =>
+    small && Array.from({ length: q }, (_, e) => (alongZ ? [[i * q - 1, j * q + e], [i * q, j * q + e]] : [[i * q + e, j * q - 1], [i * q + e, j * q]])).some((l) => l.some(([a, b]) => p.use[b! * n + a!] === USE.main));
+  const tiles: TilePlan = {
     number: p.number,
     x0,
     z0,
     nx: N,
     turned: p.number % 2 === 1,
     ageAt: (i, j) => (inside(i, j) && cells(i, j).some(own) ? (p.age[j * q * n + i * q] as Age) : null),
-    roadAt: (alongZ, i, j) => (i < 0 || j < 0 || i > N || j > N ? null : p.roads[alongZ ? 1 : 0][j * (N + 1) + i]!),
+    roadAt: (alongZ, i, j) => {
+      const cls = i < 0 || j < 0 || i > N || j > N ? null : p.roads[alongZ ? 1 : 0][j * (N + 1) + i]!;
+      return cls === "highway" && main(alongZ, i, j) ? "main" : cls;
+    },
     landOf: (i, j) => {
       const all = cells(i, j);
       const near = access.cleared.near(i, j);
@@ -41,6 +52,8 @@ export function townTiles(p: TownPlan): TilePlan {
     ground: {
       gap: (x, z) => {
         const k = cellAt(x, z);
+        // (Behind a small town's shops there are homes as in the blocks round them.)
+        if (small && (p.use[k] === USE.main || (p.use[k] === USE.shops && !stores.has(k)))) return L.gap[0];
         return p.use[k] === USE.homes ? L.gap[p.age[k]!]! : p.use[k] === USE.roomy ? (c < 300 ? L.gapRoomySmall : L.gapRoomy) : null;
       },
       clear: (x, z) => access.cleared.at(x, z),
@@ -48,4 +61,9 @@ export function townTiles(p: TownPlan): TilePlan {
     paving: (i, j) => access.paving(i, j),
     whole: true,
   };
+  if (small) {
+    const sites = new SmallTown(p, tiles);
+    tiles.sitesOf = (i, j) => sites.of(i, j);
+  }
+  return tiles;
 }

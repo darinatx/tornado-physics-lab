@@ -146,10 +146,9 @@ const [TURN, SIDE] = [36, 45];
 function square(path: Path, land: TileLand): Path | null {
   const L = pathLength(path);
   const e = pathAt(path, L);
-  const on = nearestBorder(land, e, 1);
-  if (!on) return path;
-  const outward = headingOut(land, on);
-  const off = Math.abs(turnOf(e.h - outward));
+  // (Where it runs along one line and ends at another: the one it meets most squarely.)
+  const off = Math.min(...land.borders.map((b) => nearestOnPath(b, e.x, e.z)).filter((n) => n.d < 1 && land.at(n.x, n.z) > -0.05).map((n) => Math.abs(turnOf(e.h - headingOut(land, n)))));
+  if (!Number.isFinite(off)) return path;
   if (off < 0.5) return path;
   // Back to where there is room to turn.
   let s = L;
