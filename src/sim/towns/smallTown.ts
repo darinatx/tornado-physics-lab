@@ -1,5 +1,5 @@
 /**
- * What stands on a small town's land that isn't for homes (Spec 24, Slice D: the small town): the blocks of its main street, shops with their lots, sheds and works,
+ * What stands on the land of a small town, or a rural map's hamlet, that isn't for homes (Spec 24, Slice D: the small town): the blocks of its main street, shops with their lots, sheds and works,
  * apartments, a mobile home park, the school, the town hall, the fire station and churches. All of it is laid out together, from the plan alone, before any home:
  * whatever order the tiles are made in, each has the same.
  */
@@ -79,10 +79,14 @@ export class SmallTown {
       const [i, j] = [Math.floor((k % p.n) / p.q), Math.floor(Math.floor(k / p.n) / p.q)];
       if (!this.rooms.has(j * N + i)) this.rooms.set(j * N + i, { ...roomOf(t, i, j), i, j, sites: [], ids: 0, outs: [[], [], [], []] });
     }
+    if (p.type === "rural") {
+      this.crossing();
+      return this.churches(1);
+    }
     this.mainStreet();
     this.pieces();
     this.oldShops();
-    this.churches();
+    this.churches(Math.max(2, Math.round((p.homes * S.people) / S.church.people)));
   }
 
   private readonly draw = (...keys: number[]) => draws(this.p.number, FOR.sites, ...keys);
@@ -362,11 +366,41 @@ export class SmallTown {
       }
   }
 
-  /** Churches on corners of the old streets, one to so many people, far apart. */
-  private churches(): void {
+  /** A hamlet's shop or two, each with its lot, on the corners where its main roads cross. */
+  private crossing(): void {
     const { p } = this;
-    const many = Math.max(2, Math.round((p.homes * S.people) / S.church.people));
-    const ok = (k: number) => p.use[k] === USE.homes || p.use[k] === USE.main;
+    const middle = p.centers.find((c) => c.main)!;
+    const from = (q: { x: number; z: number }) => Math.hypot(q.x - middle.x, q.z - middle.z);
+    const r = this.draw(8);
+    const many = r.int(...S.hamlet.shops);
+    const ends = [...this.rooms.values()].flatMap((room) =>
+      [0, 1, 2, 3].flatMap((side) => {
+        const f = this.front(room, side);
+        if (!f) return [];
+        return this.blocksOf(f).map((o) => {
+          const [a, b] = [o.a + o.verges[0], o.b - o.verges[1]];
+          const last = from(along(f, b)) < from(along(f, a));
+          // (The highway's before the other road's; of the corners themselves none before another.)
+          return { f, a, b, last, far: from(along(f, last ? b : a)) + (this.classOf(f) === "highway" ? 0 : 40) + r.in(0, 25) };
+        });
+      }),
+    );
+    const at: { x: number; z: number }[] = [];
+    const make: Maker = (q, o) => cornerShop(q, o, q.in(24, 36));
+    for (const { f, a, b, last, far } of ends.sort((u, v) => u.far - v.far)) {
+      if (at.length === many || far > S.hamlet.reach) break;
+      const site = this.shallow(make, mix(p.number, FOR.sites, 9, at.length), S.church.deep);
+      const s = this.corner(f, site, last, (k) => p.use[k] === USE.homes || p.use[k] === USE.roomy, a, b);
+      if (s === null || at.some((o) => Math.hypot(o.x - along(f, s).x, o.z - along(f, s).z) < S.hamlet.apart)) continue;
+      this.add(f, this.place(f, s, 0, site.seed, make));
+      at.push(along(f, s));
+    }
+  }
+
+  /** Churches on corners of the old streets, far apart. */
+  private churches(many: number): void {
+    const { p } = this;
+    const ok = (k: number) => p.use[k] === USE.homes || p.use[k] === USE.main || (p.type === "rural" && p.use[k] === USE.roomy);
     const make: Maker = (q, o) => churchSite(q, o);
     const r = this.draw(5);
     const at: { x: number; z: number }[] = [];
@@ -419,12 +453,12 @@ export class SmallTown {
       ),
     );
   }
-  /** Where a site has room as near as can be to one end of a front: its place along it. */
-  private corner(f: Front, site: Sized, last: boolean, ok: (k: number) => boolean): number | null {
-    if (site.w > f.len) return null;
-    const d = this.depths(f, 0, f.len, site.d, ok);
-    for (let u = 0; u < S.corner && u + site.w <= f.len; u += 1) {
-      const s = last ? f.len - u - site.w / 2 : u + site.w / 2;
+  /** Where a site has room as near as can be to one end of a front, or of the stretch of it from a to b: its place along it. */
+  private corner(f: Front, site: Sized, last: boolean, ok: (k: number) => boolean, a = 0, b = f.len): number | null {
+    if (site.w > b - a) return null;
+    const d = this.depths(f, a, b, site.d, ok);
+    for (let u = 0; u < S.corner && u + site.w <= b - a; u += 1) {
+      const s = last ? b - u - site.w / 2 : a + u + site.w / 2;
       if (d.least(s - site.w / 2, s + site.w / 2) >= site.d) return s;
     }
     return null;

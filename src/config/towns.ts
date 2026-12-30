@@ -11,7 +11,7 @@ export const TOWN_TYPES = {
   /** Homes in all; homes a km² of the built-up area; the side of a piece of land that is built up at once; how far the plan reaches from the middle (m). `opensInside`: until
    *  the path has a map of its own (Slice D), its middle lies over homes, not over the town's middle, where nothing stands yet but grass. `tallest`: nothing
    *  built there is higher (m; grows with the types that come in slices F and G). */
-  rural: { homes: [24, 60], density: [200, 200], cell: SECTION / 8, half: 14000, opensInside: false, tallest: 25 },
+  rural: { homes: [24, 60], density: [390, 390], cell: SECTION / 8, half: 14000, opensInside: false, tallest: 25 },
   small: { homes: [900, 1800], density: [420, 560], cell: SECTION / 8, half: 9656, opensInside: false, tallest: 25 },
   medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000, opensInside: true, tallest: 15 },
   large: { homes: [220000, 435000], density: [370, 400], cell: SECTION / 4, half: 43000, opensInside: true, tallest: 15 },
@@ -323,6 +323,8 @@ export const SMALL_TOWN = {
    *  deep its land may be, half a block; and as far apart as they need to be to be looked for no longer. */
   people: 2.5,
   church: { people: 500, deep: 58, apart: 300 },
+  /** The hamlet of a rural map: how many shops stand at its crossing, how far apart at least, and how far from it at most (look). */
+  hamlet: { shops: [1, 2], apart: 70, reach: 260 },
 } as const;
 
 /** Tiles of a generated town that is built as the storm comes (Spec 24, Slice C). Lengths in m. */

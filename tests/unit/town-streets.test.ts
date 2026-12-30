@@ -123,9 +123,9 @@ describe("Spec 24 — tiles of whole towns", () => {
         n.newMain += s.tile.poles.length;
       } else n.oldSide += side.length;
     }
-    // (Both kinds were looked at.)
+    // (Both kinds were looked at; a hamlet is old, all of it.)
     expect(n.oldSide).toBeGreaterThan(20);
-    expect(n.newMain).toBeGreaterThan(20);
+    if (type !== "rural") expect(n.newMain).toBeGreaterThan(20);
   });
 
   test.each(TYPES)("TOWN-31: in 20 %s towns no street, lot, home, tree, pole or car lies on land a highway keeps clear, and homes only on land for homes", (type) => {

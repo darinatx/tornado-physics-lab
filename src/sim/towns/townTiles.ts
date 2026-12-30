@@ -64,7 +64,7 @@ export function townTiles(p: TownPlan): TilePlan {
     paving: (i, j) => access.paving(i, j),
     whole: true,
   };
-  const town = small ? new SmallTown(p, tiles) : null;
+  const town = small || p.type === "rural" ? new SmallTown(p, tiles) : null;
   // (The country round the larger towns comes with them.)
   const farms = small || p.type === "rural" ? new Farms(p, tiles) : null;
   if (farms) {

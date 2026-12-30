@@ -117,7 +117,7 @@ export function planTown(type: TownType, number: number): TownPlan {
   const rg = draws(number, FOR.growth, no);
   const homes = rg.int(T.homes[0], T.homes[1]);
   const c = T.cell;
-  const want = type === "rural" ? rg.int(3, 7) : Math.round(homes / rg.in(T.density[0], T.density[1]) / (c * c * 1e-6));
+  const want = Math.max(2, Math.round(homes / rg.in(T.density[0], T.density[1]) / (c * c * 1e-6)));
   // About how far it reaches from a main center.
   const R = Math.sqrt((want * c * c) / Math.PI);
   const Rc = type === "major" ? R * 0.72 : R;
@@ -190,8 +190,8 @@ export function planTown(type: TownType, number: number): TownPlan {
       let e = L.ages.findIndex((l) => f < l);
       if (e < 0) e = 3;
       const [x, z] = [x0 + (I + 0.5) * TILE, z0 + (J + 0.5) * TILE];
-      // (A small town's main street has the old grid round it on all sides.)
-      if (towns.some((p) => Math.hypot(p.x - x, p.z - z) < (p.main ? (metro ? 2600 : type === "small" ? 0.72 * TILE : 0) : 700))) e = 0;
+      // (A small town's main street and a hamlet's crossing have the old grid round them on all sides.)
+      if (towns.some((p) => Math.hypot(p.x - x, p.z - z) < (p.main ? (metro ? 2600 : type === "small" || type === "rural" ? 0.72 * TILE : 0) : 700))) e = 0;
       for (const k of own) age[k] = e;
     }
 
