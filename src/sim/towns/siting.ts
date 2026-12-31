@@ -5,6 +5,7 @@
 import { ROAD_CLASSES } from "../../config/roads";
 import { STREETS } from "../../config/terrain";
 import { LOTS, SMALL_TOWN as S, TILE, TOWN_ROADS } from "../../config/towns";
+import { pathAt } from "../../core/terrain/paths";
 import type { Draws } from "./draws";
 import { draws, mix } from "./draws";
 import type { TownPlan } from "./plan";
@@ -198,17 +199,18 @@ export class Siting {
 
   /** Both sides of a tile's straight streets, block by block. */
   protected streetFronts(room: TileRoom): Front[] {
-    return room.graph.edges.flatMap((e) =>
-      e.path.filter((q) => !q.k && q.l > 60).flatMap((q) =>
+    const wide = this.t.downtown?.in(room.i, room.j) ? this.t.downtown.at : null;
+    return room.graph.edges.flatMap((e) => {
+      const back = (wide?.(pathAt(e.path, e.len / 2)) ? ROAD_CLASSES.main.half : STREETS.half) + S.verge;
+      return e.path.filter((q) => !q.k && q.l > 60).flatMap((q) =>
         [1, -1].map((side): Front => {
-          const back = TOWN_ROADS.strip.local / 2;
           // (Seen from the street, the land is on its right or its left; the front runs from the buildings' left to their right.)
           const [ux, uz] = [side * Math.cos(q.h), side * Math.sin(q.h)];
           const s0 = side > 0 ? 0 : q.l;
-          return { room, x: q.x + s0 * Math.cos(q.h) - back * uz, z: q.z + s0 * Math.sin(q.h) + back * ux, ux, uz, len: q.l, side: -1, verge: back - STREETS.half };
+          return { room, x: q.x + s0 * Math.cos(q.h) - back * uz, z: q.z + s0 * Math.sin(q.h) + back * ux, ux, uz, len: q.l, side: -1, verge: S.verge };
         }),
-      ),
-    );
+      );
+    });
   }
   /** Where a site has room as near as can be to one end of a front, or of the stretch of it from a to b: its place along it. */
   protected corner(f: Front, site: Sized, last: boolean, ok: (k: number) => boolean, a = 0, b = f.len): number | null {

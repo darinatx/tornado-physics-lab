@@ -22,6 +22,8 @@ export interface Downtown {
   blocks: readonly OldBlock[];
   /** The one a place is in; undefined where houses or apartments stand. */
   at(x: number, z: number): OldBlock | undefined;
+  /** How many blocks a place in a neighborhood is from the nearest of them, up to 3: there small shops stand among the houses. 0: anywhere else. */
+  belt(x: number, z: number): number;
 }
 
 const known = new WeakMap<TownPlan, Downtown | null>();
@@ -85,18 +87,27 @@ function made(p: TownPlan): Downtown {
   const blocks = free
     .filter((b) => {
       const v = r();
-      return core.has(b) || ((b.use === USE.downtown || b.use === USE.main) && v < D.round[0] + (D.round[1] - D.round[0]) * (out(b) - 1));
+      // (Never one by itself among houses: the user, 2026-12-30.)
+      return core.has(b) || ((b.use === USE.downtown || b.use === USE.main) && sides(b) > 0 && v < D.round);
     })
     .map((b): OldBlock => ({ u: b.u, v: b.v, core: core.has(b), out: core.has(b) ? b.far / edge : out(b) }));
   const byKey = new Map(blocks.map((b) => [key(b.u, b.v), b]));
+  const belt = new Map<number, number>();
+  for (const b of free) {
+    if (byKey.has(key(b.u, b.v)) || b.use === USE.flats) continue;
+    const far = Math.min(...blocks.map((o) => Math.max(Math.abs(o.u - b.u), Math.abs(o.v - b.v))));
+    if (far <= D.belt.share.length) belt.set(key(b.u, b.v), far);
+  }
+  const keyAt = (x: number, z: number): number => {
+    const [u, v] = [Math.floor((x - mid.x) / bw), Math.floor((z - mid.z) / bd)];
+    return u < -nu || u >= nu || v < -nv || v >= nv ? -1 : key(u, v);
+  };
   return {
     bw,
     bd,
     mid: { x: mid.x, z: mid.z },
     blocks,
-    at(x, z) {
-      const [u, v] = [Math.floor((x - mid.x) / bw), Math.floor((z - mid.z) / bd)];
-      return u < -nu || u >= nu || v < -nv || v >= nv ? undefined : byKey.get(key(u, v));
-    },
+    at: (x, z) => byKey.get(keyAt(x, z)),
+    belt: (x, z) => belt.get(keyAt(x, z)) ?? 0,
   };
 }

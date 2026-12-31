@@ -1,7 +1,6 @@
 /** Spec 24, Slice F: a medium city's downtown blocks, and shops and offices along its main roads. */
 import { beforeAll, describe, expect, test } from "vitest";
-import { DOWNTOWN, TILE, USE } from "../../src/config/towns";
-
+import { CITY_SHOPS, DOWNTOWN, TILE, USE } from "../../src/config/towns";
 import { isLead } from "../../src/core/blocks/layout";
 import { downtownOf } from "../../src/sim/towns/downtown";
 import { planTown } from "../../src/sim/towns/plan";
@@ -46,7 +45,7 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
       const [core, round] = [all.filter((o) => o.own.core), all.filter((o) => !o.own.core)];
       return { n: k + 1, p, t, blocks: core.map((o) => o.site), out: core.map((o) => o.own.out), round: round.map((o) => o.site), roundOut: round.map((o) => o.own.out) };
     });
-    shops = cities.slice(0, 4).flatMap(({ n, p, t }) => tilesWith(p, USE.shops).slice(0, 6).flatMap(([i, j]) => t.sitesOf!(i, j).filter((s) => s.kind !== "downtown").map((site) => ({ n, i, j, site }))));
+    shops = cities.slice(0, 4).flatMap(({ n, p, t }) => tilesWith(p, USE.shops).slice(0, 6).flatMap(([i, j]) => t.sitesOf!(i, j).filter((s) => s.kind !== "downtown" && !downtownOf(p)!.belt(s.x + 15 * Math.sin(s.yaw), s.z + 15 * Math.cos(s.yaw))).map((site) => ({ n, i, j, site }))));
   }, 60000);
 
   test("TOWN-37: every high-rise of the plan stands where the map shows it, as wide, deep and tall; nothing else has 7 stories, and next to it stand buildings of 1 to 6", () => {
@@ -118,32 +117,63 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
     }
   });
 
-  test("TOWN-45, TOWN-57: no two blocks are alike, and from the city's middle outward buildings cover less of the land and are lower: by the middle, at downtown's edge, round it", () => {
+  test("TOWN-45, TOWN-57: no two blocks are alike, and from the city's middle outward buildings cover less of the land and are lower: by the middle, halfway, at downtown's edge and beside it", () => {
     for (const { blocks, round } of cities.slice(0, 5)) expect(new Set([...blocks, ...round].map((s) => s.blocks.map((b) => `${b.type}${Math.round(b.width)}`).join())).size).toBe(blocks.length + round.length);
     const all = cities.flatMap(({ blocks, out, round, roundOut }) => [...blocks.map((s, k) => ({ s, out: out[k]! })), ...round.map((s, k) => ({ s, out: roundOut[k]! }))]);
-    const [middle, edge, far] = [[0, 0.4], [0.75, 1.2], [1.6, 2.01]].map(([a, b]) => {
+    const [middle, half, edge] = [[0, 0.3], [0.4, 0.7], [0.9, 2.01]].map(([a, b]) => {
       const l = all.filter((o) => o.out >= a! && o.out < b!).map((o) => o.s);
       const [land, own] = [l.reduce((v, s) => v + s.w * s.d, 0), l.flatMap((s) => s.blocks).filter((q) => isLead(q))];
       return { cover: own.reduce((v, q) => v + areaOf(q), 0) / land, floor: own.reduce((v, q) => v + (q.stories ?? 1) * areaOf(q), 0) / land };
     }) as [{ cover: number; floor: number }, { cover: number; floor: number }, { cover: number; floor: number }];
     expect(middle.cover).toBeGreaterThan(0.5);
-    expect(edge.cover).toBeLessThan(0.87 * middle.cover);
-    expect(far.cover).toBeLessThan(0.95 * edge.cover);
-    expect(middle.floor).toBeGreaterThan(2 * edge.floor);
-    expect(edge.floor).toBeGreaterThan(far.floor);
+    expect(half.cover).toBeLessThan(0.95 * middle.cover);
+    expect(edge.cover).toBeLessThan(0.9 * half.cover);
+    expect(middle.floor).toBeGreaterThan(1.4 * half.floor);
+    expect(half.floor).toBeGreaterThan(1.4 * edge.floor);
+  });
+
+  test("TOWN-45: no block of shops stands by itself among houses; between downtown and the neighborhoods single shops and offices stand on lots of their own, fewer from each block to the next, houses among them", () => {
+    for (const { n, p } of cities) {
+      const d = downtownOf(p)!;
+      const core = new Set(d.blocks.filter((b) => b.core).map((b) => `${b.u} ${b.v}`));
+      for (const { u, v } of d.blocks) expect([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => core.has(`${u + a!} ${v + b!}`)), `city ${n}: block ${u} ${v}`).toBe(true);
+    }
+    const [shops, homes] = [[0, 0, 0, 0], [0, 0, 0, 0]];
+    for (const { n, p, t } of cities.slice(0, 6)) {
+      const d = downtownOf(p)!;
+      for (const [i, j] of tilesWith(p, USE.downtown)) {
+        const { sites, homes: list } = layTile(t, i, j);
+        for (const h of list) homes[d.belt(h.spec.x, h.spec.z)]!++;
+        const own = sites.filter((s) => s.kind !== "downtown").map((s) => ({ s, far: d.belt(s.x + 15 * Math.sin(s.yaw), s.z + 15 * Math.cos(s.yaw)) })).filter((o) => o.far);
+        for (const { s, far } of own) {
+          shops[far]!++;
+          expect(s.blocks.length).toBe(1);
+          expect(s.d).toBeLessThanOrEqual(CITY_SHOPS.lone.deep);
+          expect(sites.some((o) => o !== s && sitesMeet(s, o)), `city ${n} at ${s.x.toFixed(0)}, ${s.z.toFixed(0)}`).toBe(false);
+          expect(countOf([...siteFaults(s), ...openEnds(s), ...walkFaults(s), ...carFaults(s, lotVehicles(3, s))]), `city ${n} at ${s.x.toFixed(0)}, ${s.z.toFixed(0)}`).toEqual({});
+        }
+      }
+    }
+    const [a, b, c] = [1, 2, 3].map((k) => shops[k]! / (shops[k]! + homes[k]!)) as [number, number, number];
+    expect(a).toBeGreaterThan(0.2);
+    expect(a).toBeLessThan(0.5);
+    expect(b).toBeLessThan(0.6 * a);
+    expect(c).toBeLessThan(0.8 * b);
+    expect(c).toBeGreaterThan(0.01);
   });
 
   test("TOWN-35, TOWN-37: no old block round downtown lies bare: each has shops or houses", () => {
     for (const { n, p, t } of cities.slice(0, 3)) {
       const d = downtownOf(p)!;
       for (const [i, j] of tilesWith(p, USE.downtown)) {
-        const { homes } = layTile(t, i, j);
+        const { homes, sites } = layTile(t, i, j);
         const with_ = new Set(homes.map((h) => `${Math.floor((h.spec.x - d.mid.x) / d.bw)} ${Math.floor((h.spec.z - d.mid.z) / d.bd)}`));
         for (let z = t.z0 + j * TILE + d.bd / 2; z < t.z0 + (j + 1) * TILE; z += d.bd)
           for (let x = t.x0 + i * TILE + d.bw / 2; x < t.x0 + (i + 1) * TILE; x += d.bw) {
             const use = p.use[Math.floor((z - p.z0) / p.c) * p.n + Math.floor((x - p.x0) / p.c)];
             if (use !== USE.downtown && use !== USE.main) continue;
-            expect(!!d.at(x, z) || with_.has(`${Math.floor((x - d.mid.x) / d.bw)} ${Math.floor((z - d.mid.z) / d.bd)}`), `city ${n} at ${x.toFixed(0)}, ${z.toFixed(0)}`).toBe(true);
+            const shop = sites.some((s) => Math.floor((s.x + 15 * Math.sin(s.yaw) - d.mid.x) / d.bw) === Math.floor((x - d.mid.x) / d.bw) && Math.floor((s.z + 15 * Math.cos(s.yaw) - d.mid.z) / d.bd) === Math.floor((z - d.mid.z) / d.bd));
+            expect(!!d.at(x, z) || shop || with_.has(`${Math.floor((x - d.mid.x) / d.bw)} ${Math.floor((z - d.mid.z) / d.bd)}`), `city ${n} at ${x.toFixed(0)}, ${z.toFixed(0)}`).toBe(true);
           }
       }
     }

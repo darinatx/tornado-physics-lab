@@ -342,12 +342,12 @@ export class Draft {
     }
   }
 
-  /** Trees here and there on its lawns, clear of what there is by now: walls, pavement, walks. */
-  green(): void {
+  /** Trees here and there on its lawns, clear of what there is by now: walls, pavement, walks. `share`: how many of the places for one have it, drawn by site. */
+  green(share: readonly [number, number] = [0.35, 0.8]): void {
     this.trim();
     const { greenTrees: step, greenClear, greenPaved } = LOTS;
     const { r, w, d } = this;
-    const thick = r.in(0.35, 0.8);
+    const thick = r.in(...share);
     const [nx, nz] = [Math.floor(w / step), Math.floor(d / step)];
     const walls = this.blocks.map((b) => {
       const [c, s] = [Math.abs(Math.cos(b.yaw)), Math.abs(Math.sin(b.yaw))];

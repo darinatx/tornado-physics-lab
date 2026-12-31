@@ -10,9 +10,9 @@ import { draws, FOR, mix } from "./draws";
 import type { Draws } from "./draws";
 import type { TownPlan } from "./plan";
 import { downtownBlock } from "./siteDowntown";
-import { cornerShop, officeSite, plazaSite, shopsSite, storeSite } from "./sites";
+import { cornerShop, loneSite, officeSite, plazaSite, shopsSite, storeSite } from "./sites";
 import type { Site } from "./sites";
-import { Siting, PAPER, trimmed } from "./siting";
+import { along as spot, Siting, PAPER, trimmed } from "./siting";
 import type { Front, Maker, TileRoom } from "./siting";
 import { skylineOf } from "./skyline";
 import type { TilePlan } from "./tile";
@@ -61,6 +61,7 @@ export class CityTown extends Siting {
       const cell = (j * p.q + Math.floor(k / p.q)) * p.n + i * p.q + (k % p.q);
       if (p.use[cell] === USE.shops) this.shops(room, cell);
     }
+    this.belt(room);
     return room.sites;
   }
 
@@ -98,6 +99,45 @@ export class CityTown extends Siting {
       const make: Maker = (q, o) => downtownBlock(q, o, plan);
       room.sites.push(this.numbered(room, mix(p.number, FOR.sites, 20, key, u, v), make, turned ? { x: x0, z: (z0 + z1) / 2, yaw: Math.PI / 2 } : { x: (x0 + x1) / 2, z: z0, yaw: 0 }));
     }
+  }
+  /** Between downtown and the neighborhoods: along every street's long blocks and the main roads small shops and offices on lots of their own, houses between them. */
+  private belt(room: TileRoom): void {
+    const { p } = this;
+    const down = downtownOf(p)!;
+    if (!this.t.downtown!.in(room.i, room.j)) return;
+    const long = down.bw > down.bd;
+    const ok = (k: number) => p.use[k] === USE.homes || p.use[k] === USE.roomy || p.use[k] === USE.downtown || p.use[k] === USE.main;
+    const faces = [
+      ...[0, 1, 2, 3].flatMap((side) => {
+        const f = this.front(room, side);
+        return f ? this.blocksOf(f).map((o) => ({ f, a: o.a + o.verges[0], b: o.b - o.verges[1] })) : [];
+      }),
+      ...this.streetFronts(room).filter((f) => Math.abs(f.ux) > 0.5 === long).map((f) => ({ f, a: 0, b: f.len })),
+    ];
+    const B = D.belt;
+    const key = room.j * this.N + room.i;
+    faces.forEach(({ f, a, b }, k) => {
+      const q = spot(f, (a + b) / 2, 20);
+      const far = down.belt(q.x, q.z);
+      if (!far) return;
+      const r = draws(p.number, FOR.sites, 23, key, k);
+      const d = trimmed(this.depths(f, a, b, C.lone.deep, ok));
+      const make: Maker = (o, on) => loneSite(o, on);
+      const list: { seed: number; at: number; w: number; d: number }[] = [];
+      let at = d.a;
+      while (at + S.least / 2 < d.b) {
+        const seed = mix(p.number, FOR.sites, 24, key, k, list.length, Math.round(at * 10));
+        const { w, d: deep } = make(draws(seed), PAPER);
+        if (r.is(B.share[far - 1]!) && at + w <= d.b && deep <= d.least(at, at + w)) {
+          list.push({ seed, at, w, d: deep });
+          at += w + B.apart;
+        } else at += r.int(B.houses[0], B.houses[1]) * B.house + B.more;
+      }
+      // (What is left over at the end, too little for a house, goes before the last of them: it stands on the corner.)
+      const last = list[list.length - 1];
+      if (last && d.b - last.at - last.w < B.house + B.more && last.d <= d.least(d.b - last.w, d.b)) last.at = d.b - last.w;
+      for (const o of list) this.add(f, this.place(f, o.at + o.w / 2, 0, o.seed, make));
+    });
   }
   /** A site right here, its buildings numbered. */
   private numbered(room: TileRoom, seed: number, make: Maker, at: { x: number; z: number; yaw: number }): Site {

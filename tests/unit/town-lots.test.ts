@@ -138,8 +138,8 @@ describe("Spec 24 — sites and lots", () => {
       const list = some(0, 12, [name]).map((s) => ({ ...s, x0: s.x }));
       const looks = list.map((s) => [s.w, s.d, ...s.blocks.flatMap((b) => [b.x - s.x0, b.width, b.depth, b.stories ?? 1]), ...s.pads.filter((q) => q.kind === "stalls").map((q) => q.length)].map((v) => Math.round(2 * v)).join());
       expect(new Set(looks).size, name).toBe(list.length);
-      // Two that differ in a way one sees from the road: which side things are on, how many buildings, or how large.
-      const marks = list.map((s) => [Math.sign(s.ways[0]!.x - s.x0), s.blocks.length, s.ways.length, Math.round(s.w / 12), Math.round(s.d / 12)].join());
+      // Two that differ in a way one sees from the road: which side things are on, how many buildings, of what kind and how tall, or how large.
+      const marks = list.map((s) => [Math.sign(s.ways[0]!.x - s.x0), s.blocks.length, s.blocks[0]!.type, s.blocks[0]!.stories ?? 1, s.ways.length, Math.round(s.w / 12), Math.round(s.d / 12)].join());
       expect(new Set(marks).size, name).toBeGreaterThan(4);
     }
   });

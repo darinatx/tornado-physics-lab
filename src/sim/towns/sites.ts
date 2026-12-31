@@ -11,13 +11,13 @@ import type { Draws } from "./draws";
 import { churchSite, fireSite, hallSite, schoolSite } from "./siteCivic";
 import { openCourt, ringSite, rowCourt } from "./siteCourts";
 import type { Place, Site } from "./siteDraft";
-import { officeSite, plazaSite } from "./siteOffices";
+import { loneSite, officeSite, plazaSite } from "./siteOffices";
 import { parkSite } from "./sitePark";
 import { rearShed, sideShed, yardSite } from "./siteSheds";
 import { cornerShop, mainStreetSite, shopsSite, storeSite } from "./siteStores";
 
 export type { LotPad, Place, Site, SiteKind } from "./siteDraft";
-export { churchSite, cornerShop, fireSite, hallSite, mainStreetSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, schoolSite, shopsSite, sideShed, storeSite, yardSite };
+export { churchSite, cornerShop, fireSite, hallSite, loneSite, mainStreetSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, schoolSite, shopsSite, sideShed, storeSite, yardSite };
 
 /** One of each layout there is, with sizes of its own. */
 export const LAYOUTS: Readonly<Record<string, (r: Draws, p: Place) => Site>> = {
@@ -38,6 +38,7 @@ export const LAYOUTS: Readonly<Record<string, (r: Draws, p: Place) => Site>> = {
   "old main street, whole block": (r, p) => mainStreetSite(r, p, r.in(78, 124), r.of([[true, true], [true, false], [false, true]] as const)),
   "mobile home park": (r, p) => parkSite(r, p, r.in(150, 188), r.in(140, 180)),
   office: (r, p) => officeSite(r, p),
+  "small shop or office on its own": (r, p) => loneSite(r, p),
   "row of shops, field before it": (r, p) => plazaSite(r, p, r.int(...CITY_SHOPS.plaza.modules)),
 };
 

@@ -1,7 +1,7 @@
 /** Offices, and rows of shops behind a field of their own, along a city's main roads (Spec 24, Slice F). X along the road, Z back from it. */
 import { CITY_SHOPS, LOTS } from "../../config/towns";
 import type { Draws } from "./draws";
-import { AISLE, DEEP, Draft, FACE, MODULE, STALL } from "./siteDraft";
+import { AISLE, DEEP, Draft, FACE, MODULE, sideLot, STALL } from "./siteDraft";
 import type { Place, Site } from "./siteDraft";
 
 const [L, C] = [LOTS, CITY_SHOPS];
@@ -57,6 +57,46 @@ export function officeSite(r: Draws, p: Place): Site {
   s.way(x0 - L.wayHalf);
   s.green();
   return s.at("office", p, r.is(0.5), 0, needs);
+}
+
+/** A small shop or office on an old lot of its own: the building behind a strip of lawn, its cars beside it in one row along a lane, or where it needs more in one on both sides. */
+export function loneSite(r: Draws, p: Place): Site {
+  const O = C.lone;
+  let v = r();
+  const kind = O.kinds.find((k) => (v -= k.share) < 0) ?? O.kinds[0];
+  const [width, depth, lawn] = [r.in(kind.width[0], kind.width[1]), r.in(kind.depth[0], kind.depth[1]), r.in(...O.lawn)];
+  const office = kind.type === "lowRise";
+  const needs = Math.round(width * depth * kind.stories * (office ? L.rate.office : L.rate.shop));
+  // (No longer than half a block has room for.)
+  const most = O.deep - L.lawn - L.side;
+  const one = needs * STALL + 2 * L.island <= most;
+  const w = 2 * L.side + width + 2 + PATH + (one ? DEEP + AISLE : MODULE);
+  const x0 = -w / 2 + L.side;
+  const lot = x0 + width + 2;
+  const end = one ? L.lawn + needs * STALL + 2 * L.island : sideLot(new Draft(r, w, 1, 15), lot, needs, L.taken.shops, PATH);
+  // (What is left of half a block behind it is its back yard.)
+  const least = Math.max(lawn + depth, end) + L.side;
+  const s = new Draft(r, w, Math.max(least, Math.min(O.deep, least + r.in(...O.yard))), 15);
+  s.stand(kind.type, p.id, x0 + width / 2, lawn + depth / 2, FACE.road, { width, depth, stories: kind.stories });
+  if (one) {
+    const at = lot + PATH;
+    s.rows(false, L.lawn, end, at + DEEP / 2, -1, L.taken.shops, { lawn: false });
+    s.fill("asphalt", at, L.lawn, at + DEEP + AISLE, end);
+    s.cap(false, end, at + DEEP, at + DEEP + AISLE);
+    s.heads(lot, L.lawn, at, end);
+  } else sideLot(s, lot, needs, L.taken.shops, PATH);
+  // Along its front from the cars to the door.
+  // (A shop whose front is all glass has its doors in that: a walk right along it.)
+  if (kind.type === "stripMall") s.walk(x0, lawn - PATH, lot, lawn);
+  else {
+    const z = lawn - 0.2 - PATH;
+    const { x } = s.door(x0 + width / 2, lawn, office);
+    s.walk(x - L.pathHalf, z, lot, z + PATH);
+    s.walk(x - L.pathHalf, z + PATH, x + L.pathHalf, lawn);
+  }
+  s.way(lot + PATH + DEEP + AISLE / 2);
+  s.green(O.trees);
+  return s.at(office ? "office" : "shops", p, r.is(0.5), 0, needs);
 }
 
 /** A row of shops behind a field of rows that lead to its doors, between a lane along the doors and one by the road; a lane for deliveries goes right round it. */

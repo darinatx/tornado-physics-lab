@@ -323,8 +323,11 @@ export const DOWNTOWN = {
   waves: [0.05, 0.25],
   uneven: 0.15,
   road: [0.62, 0.95],
-  /** Of the old blocks round it, how many are shops and offices: at its edge, and twice as far out. The others have houses. */
-  round: [0.55, 0.1],
+  /** Of the old blocks right beside it, how many are shops and offices from curb to curb, only looser. All others have houses. */
+  round: 0.3,
+  /** The belt between those and the neighborhoods, one, two and three blocks out: how often the next lot along a street has a small shop or an office, the others
+   *  houses; and between two such lots so many houses, each about this wide with its yard, with this much more. */
+  belt: { share: [0.55, 0.3, 0.12], houses: [1, 3], house: 17, more: 5, apart: 3 },
   /** Sidewalk round a block. */
   walk: 4,
   /** Corners of its streets (NACTO's Urban Street Design Guide: 10 to 15 ft in cities). */
@@ -359,6 +362,21 @@ export const CITY_SHOPS = {
   shallow: 82,
   /** Offices: floor (m²), stories, how deep, the lawn before them. */
   office: { floor: [1000, 2600], stories: [2, 3], depth: [18, 25], lawn: [7, 13], least: 24, most: 42 },
+  /** A small shop or office on an old lot of its own, its cars beside it: how deep such a lot may be (half an old block), the lawn before it; and of each kind how
+   *  wide and deep, its stories, and how many of them there are. */
+  lone: {
+    deep: 40,
+    lawn: [4.5, 8.5],
+    /** Behind it, as far as there is room; and on its lawns so many of the trees that fit, as on the lots of the houses round it. */
+    yard: [4, 14],
+    trees: [0.7, 1],
+    kinds: [
+      { type: "oldBrick", width: [10, 14], depth: [14, 19], stories: 1, share: 0.34 },
+      { type: "oldBrick", width: [11, 15], depth: [15, 20], stories: 2, share: 0.16 },
+      { type: "stripMall", width: [14, 20], depth: [11, 14.5], stories: 1, share: 0.24 },
+      { type: "lowRise", width: [14, 18], depth: [14, 17], stories: 2, share: 0.26 },
+    ],
+  },
   /** A row of shops behind its own field of rows that lead to the doors: double rows, how deep the shops are, and the lane behind them. */
   plaza: { modules: [3, 5], depth: [15, 21], lane: 6.1 },
 } as const;
