@@ -10,6 +10,7 @@ import type { Path } from "../../core/terrain/paths";
 import { draws, FOR, mix } from "./draws";
 import type { Highway } from "./highways";
 import { TYPE_NO } from "./highways";
+import { landAt } from "./plan";
 import type { TownPlan } from "./plan";
 import { edgeLine, roomOf } from "./tile";
 import type { TilePlan } from "./tile";
@@ -71,6 +72,8 @@ export class TownNames {
   private readonly of = new Map<number, { town: number; no: number }>();
   /** How many pieces of land for works lie in the tiles before each. */
   private readonly works = new Map<number, number>();
+  /** The same of those for shops. */
+  private readonly shops = new Map<number, number>();
   /** Names of the main roads' lines, in town and out: those along z first. */
   private readonly lines: [Map<number, string>, Map<number, string>] = [new Map(), new Map()];
   private readonly grids: Grid[];
@@ -90,13 +93,15 @@ export class TownNames {
 
     const old = p.centers.map((): { i: number; j: number }[] => []);
     const count = p.centers.map(() => 0);
-    let works = 0;
+    let [works, shops] = [0, 0];
     const near = [new Set<number>(), new Set<number>()] as const;
     for (let j = 0; j < t.nx; j++)
       for (let i = 0; i < t.nx; i++) {
         if (!this.built(i, j)) continue;
         this.works.set(j * t.nx + i, works);
+        this.shops.set(j * t.nx + i, shops);
         works += pieces(p, i, j).filter((k) => p.use[k] === USE.industry).length;
+        shops += pieces(p, i, j).filter((k) => p.use[k] === USE.shops).length;
         near[0].add(i).add(i + 1);
         near[1].add(j).add(j + 1);
         const [x, z] = [t.x0 + (i + 0.5) * TILE, t.z0 + (j + 0.5) * TILE];
@@ -203,7 +208,13 @@ export class TownNames {
     const own = this.of.get(j * t.nx + i);
     if (!own) return [];
     const { streets } = roomOf(t, i, j);
-    const works = streets.filter((s) => s.cls).map((s, k): NamedRoad => ({ name: this.worksStreet(this.works.get(j * t.nx + i)! + k), path: s.path }));
+    const had = { works: this.works.get(j * t.nx + i)!, behindShops: this.shops.get(j * t.nx + i)! };
+    const works = streets.filter((s) => s.cls).map((s): NamedRoad => {
+      // (By what the land is halfway along it.)
+      const m = pathAt(s.path, s.len / 2);
+      const kind = [1, -1].some((e) => landAt(p, m.x + e, m.z + e) === USE.shops) ? "behindShops" : "works";
+      return { name: this.worksStreet(kind, had[kind]++), path: s.path };
+    });
     if (t.ageAt(i, j) === null) return works;
     const grid = this.grids[own.town]!;
     const old = t.ageAt(i, j) === 0;
@@ -229,10 +240,10 @@ export class TownNames {
     });
     return [...homes, ...works];
   }
-  /** The city's `n`th street into land for works. */
-  private worksStreet(n: number): string {
+  /** The city's `n`th street into land for works, or behind shops. */
+  private worksStreet(kind: "works" | "behindShops", n: number): string {
     const { p } = this;
-    const words = shuffled(R.works, draws(p.number, FOR.names, TYPE_NO[p.type], 8));
+    const words = shuffled(R[kind], draws(p.number, FOR.names, TYPE_NO[p.type], kind === "works" ? 8 : 9));
     const round = Math.floor(n / words.length);
     const again = R.again[Math.floor(round / R.worksEnd.length) % R.again.length]!;
     return [again, words[n % words.length], R.worksEnd[(round + (n % words.length)) % R.worksEnd.length]].filter(Boolean).join(" ");

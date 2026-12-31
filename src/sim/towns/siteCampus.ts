@@ -53,7 +53,13 @@ function besideLot(r: Draws, p: Place, kind: "highSchool" | "hospital", O: { rat
   s.heads(lot, a, rows, end);
   const c = x0 + wide / 2;
   if (buses) s.fill("concrete", c - stop / 2, a, c + stop / 2, walk, { buses: true });
-  s.walk(buses ? c - stop / 2 : x0 + AISLE, walk, lot, front);
+  // Doors in the middle of each part that stands at the walk; a path to one that stands back from it.
+  const doors = s.blocks.filter((b) => b.elevation === undefined).flatMap((b) => {
+    const f = footprint([b]);
+    return f.z0 < front + C.back ? [{ ...s.door((f.x0 + f.x1) / 2, f.z0, true), z0: f.z0 }] : [];
+  });
+  for (const d of doors) if (d.z0 > front + 0.1) s.walk(d.x - L.pathHalf, front, d.x + L.pathHalf, d.z0);
+  s.walk(Math.min(...doors.map((d) => d.x - (d.z0 > front + 0.1 ? L.pathHalf : 2)), buses ? c - stop / 2 : Infinity), walk, lot, front);
   for (const x of [x0 + AISLE / 2, rows + DEEP + AISLE / 2 + (modules > 3 ? r.int(0, modules - 1) * MODULE : 0)]) {
     s.fill("asphalt", x - AISLE / 2, L.lawn, x + AISLE / 2, lawn);
     s.way(x, AISLE / 2);
@@ -110,8 +116,8 @@ export function mallSite(r: Draws, p: Place, wide: number, long: number): Site {
       const x = x0 + k * MODULE;
       const [u, v] = [x - (outer < 0 ? 0 : DEEP), x + (outer > 0 ? 0 : DEEP)];
       const cuts = near.filter((o) => o.x0 < v && o.x1 > u).map((o): [number, number] => [o.z0, o.z1]);
-      // (A long row has a lane across its middle.)
-      if (!cuts.length) cuts.push([(a + b - AISLE) / 2, (a + b + AISLE) / 2]);
+      // (A long row has a lane across its middle; the outer ones close the lot.)
+      if (!cuts.length && !outer) cuts.push([(a + b - AISLE) / 2, (a + b + AISLE) / 2]);
       cuts.sort((o, q) => o[0] - q[0]);
       let from = a;
       for (const [lo, hi] of [...cuts, [b, b] as const]) {

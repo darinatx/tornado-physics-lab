@@ -126,7 +126,8 @@ describe("Spec 24 — a medium city's apartments, works and mobile home parks", 
   test("TOWN-39: works' streets leave main roads and touch no neighborhood's street, no home stands on one, and each serves lots on both sides", () => {
     let [streets, through, long, both] = [0, 0, 0, 0];
     for (const { n, i, j, t, p, tile } of seen) {
-      const works = t.worksOf!(i, j);
+      // (The others lead behind shops.)
+      const works = t.worksOf!(i, j).filter((l) => { const [a, b] = [pathStart(l), pathEnd(l)]; return p.use[cellAt(p, a.x + 0.05 * (b.x - a.x), a.z + 0.05 * (b.z - a.z))] === USE.industry; });
       const rest = tile.graph.edges.filter((e) => !e.cls);
       for (const path of works) {
         streets++;
@@ -153,7 +154,7 @@ describe("Spec 24 — a medium city's apartments, works and mobile home parks", 
     expect(both / long).toBeGreaterThan(0.9);
   });
 
-  test("TOWN-14: no two streets of a city's works share a name, whichever tile is asked", () => {
+  test("TOWN-14: no two streets of a city's works or behind its shops share a name, whichever tile is asked", () => {
     const { p, t } = seen[0]!;
     const names = new TownNames(p, t);
     const all: string[] = [];

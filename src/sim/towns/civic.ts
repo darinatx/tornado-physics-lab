@@ -1,6 +1,6 @@
 /**
- * Which pieces of a medium city's land have a school, the hospital or the mall (Spec 24, Slice F). Nothing of the plan changes for them: schools stand in parks, whose fields are
- * theirs too, the hospital and the mall on land for shops. From the plan alone.
+ * Which pieces of a medium city's land have a school, a hospital, the mall, a church or a fire station (Spec 24, Slice F). Nothing of the plan changes for them: schools stand in
+ * parks, whose fields are theirs too, hospitals and the mall on land for shops, churches among the old blocks' houses, between shops and on open land by the neighborhoods. From the plan alone.
  */
 import type { RoadClassId } from "../../config/roads";
 import { CITY_LAND, SMALL_TOWN, USE } from "../../config/towns";
@@ -8,11 +8,17 @@ import { FOR, mix } from "./draws";
 import type { TownPlan } from "./plan";
 import type { TilePlan } from "./tile";
 
-export type Civic = "school" | "highSchool" | "hospital" | "mall";
+export type Civic = "school" | "highSchool" | "hospital" | "mall" | "church" | "fire";
 const C = CITY_LAND.civic;
 
+const known = new WeakMap<TownPlan, ReadonlyMap<number, Civic>>();
 /** By piece of land. */
-export function civicOf(p: TownPlan, t: TilePlan): ReadonlyMap<number, Civic> {
+export function civicOf(p: TownPlan, t: Pick<TilePlan, "roadAt">): ReadonlyMap<number, Civic> {
+  let map = known.get(p);
+  if (!map) known.set(p, (map = choose(p, t)));
+  return map;
+}
+function choose(p: TownPlan, t: Pick<TilePlan, "roadAt">): ReadonlyMap<number, Civic> {
   const out = new Map<number, Civic>();
   if (p.type !== "medium") return out;
   const people = p.homes * SMALL_TOWN.people;
@@ -29,10 +35,10 @@ export function civicOf(p: TownPlan, t: TilePlan): ReadonlyMap<number, Civic> {
   const free = (use: number, room: number) => p.cells.filter((k) => p.use[k] === use && p.room[k]! >= room && roads(k).length && !out.has(k));
   const best = (l: readonly number[], value: (k: number) => number) => l.reduce<number | null>((m, k) => (m === null || value(k) > value(m) ? k : m), null);
 
-  // The hospital by the older parts, on a main road; in a larger city a second one far from it.
+  // The hospital by the older parts, on a main road; in a larger city a second one, out in the newer ones.
   const hospitals: number[] = [];
   for (let k = 0; k < Math.max(1, Math.round(people / C.hospital.people)); k++) {
-    const one = best(free(USE.shops, 0.95), (o) => (hospitals.length ? Math.min(...hospitals.map((h) => far(o, at(h)))) : -Math.abs(far(o, mid) - C.hospital.from)) + C.hospital.luck * luck(o, 1));
+    const one = best(free(USE.shops, 0.95), (o) => -Math.abs(hospitals.length ? Math.min(...hospitals.map((h) => far(o, at(h)))) - C.hospital.apart : far(o, mid) - C.hospital.from) + C.hospital.luck * luck(o, 1));
     if (one === null) break;
     hospitals.push(one);
     out.set(one, "hospital");
@@ -59,5 +65,23 @@ export function civicOf(p: TownPlan, t: TilePlan): ReadonlyMap<number, Civic> {
     high.push(one);
     out.set(one, "highSchool");
   }
+
+  // Fire stations and churches, each kind one after another as far from those there are as can be: on land for shops that has a second road, on open land beside homes, and churches on
+  // corners of the old blocks too.
+  const byHomes = (k: number) => [k - 1, k + 1, k - p.n, k + p.n].some((o) => p.use[o] === USE.homes || p.use[o] === USE.roomy);
+  const spread = (kind: Civic, no: number, many: number, from: readonly number[], first: number, chance: number) => {
+    const have: number[] = [];
+    const near = new Map(from.map((k) => [k, Infinity]));
+    while (have.length < many) {
+      const one = best(from.filter((k) => !out.has(k)), (k) => (have.length ? near.get(k)! : -Math.abs(far(k, mid) - first)) + chance * luck(k, no));
+      if (one === null) break;
+      have.push(one);
+      out.set(one, kind);
+      for (const k of from) near.set(k, Math.min(near.get(k)!, far(k, at(one))));
+    }
+  };
+  const roadside = [...free(USE.shops, 0.8).filter((k) => roads(k).length > 1), ...free(USE.open, 0.8).filter(byHomes)];
+  spread("fire", 5, Math.round(people / C.fire.people), roadside, C.fire.first, C.fire.luck);
+  spread("church", 6, Math.round(people / C.churches.people), [...roadside, ...p.cells.filter((k) => p.age[k] === 0 && p.use[k] === USE.homes)], 0, C.churches.luck);
   return out;
 }

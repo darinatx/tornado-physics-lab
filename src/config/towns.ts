@@ -398,18 +398,29 @@ export const CITY_LAND = {
    *  their land where there is no such road; how far before its end the street does, clear of a highway's land by so much, and the shortest worth having; how deep a lot may be, how
    *  many of the lots still are empty, and what comes on the others: large sheds along the road and along the street, trucks' yards; the rest are small works. */
   works: { behind: [272, 292], off: 14, end: 34, clear: 24, least: 110, deep: 150, empty: 0.16, sheds: [0.6, 0.38], trucks: 0.17 },
+  /** Behind a corner's shops: a street like that, room for a large store between it and the busier road (from that road's middle), and the shares of the lots along it with offices, small
+   *  shops or offices on their own, a court of apartments (so many double rows, each so long); the rest have small works, and some are still empty. *(estimate)* */
+  behindShops: { behind: [236, 254], off: 14, end: 34, clear: 24, least: 90, deep: 150, empty: 0.2, office: 0.36, lone: 0.2, court: 0.3, rows: [1, 2], long: [34, 52] },
   /** A trucks' yard: a small building by the road, behind it two rows of trailers so long with a lane between them wide enough to back out into. */
   truckYard: { width: [14, 22], depth: [12, 18], lawn: [4, 11], rows: [44, 88], lane: 23 },
   /** Mobile home parks: how deep. */
   park: { deep: [205, 260] },
   /** Schools: people to each (2,200 to 3,500 in Texas and the US), how many are high schools (27 for 100 elementary ones and the middle schools round Wichita; estimate), the least share
    *  of its piece of land that highways leave it; m of chance in choosing them, and how far from the middle the first high school is about; stalls for each m² of a high school's floor (one for every
-   *  4 seats of 12 m²), and how deep its lot goes. The hospital: people to each (one for 25,000 to 45,000 in medium cities, here one with 8 stories), about how far from the middle; stalls for each m² of floor *(estimate)*.
+   *  4 seats of 12 m²), and how deep its lot goes. The hospital: people to each (one for 25,000 to 45,000 in medium cities, here one with 8 stories), about how far from the middle and from the next; stalls for each m² of floor *(estimate)*.
    *  The mall: stalls for each m² of all its floor (4.3 per 100 m² of what is let, four fifths of it; estimate). */
   civic: {
     schools: { people: 2900, room: 0.6, high: 0.18, luck: 500, first: 1800, rate: 1 / 48, deep: 140 },
-    hospital: { people: 50000, from: 1100, luck: 700, rate: 0.022, deep: 150, lawn: [9, 20] },
+    hospital: { people: 50000, from: 1100, apart: 5000, luck: 700, rate: 0.022, deep: 150, lawn: [9, 20] },
     mall: { rate: 0.034 },
+    /** People to a fire station (a metal building with two or three engines: one for 10,000 to 15,000 in cities; estimate), about how far from the middle the first is (m), and the luck in choosing them. */
+    fire: { people: 13000, first: 900, luck: 500 },
+    /** People to a church with a building of its own: one for 580 in medium cities, of which a third meet in shops, schools or halls *(estimate)*. */
+    churches: { people: 870, luck: 500, deep: 90 },
+    /** How deep the land of a school may be (m). */
+    land: 170,
+    /** Parts of a school or hospital that stand no farther back from its walk than this (m) have doors there. */
+    back: 8,
   },
   /** A row of shops behind its own field of rows that lead to the doors: double rows, how deep the shops are, and the lane behind them. */
   plaza: { modules: [3, 5], depth: [15, 21], lane: 6.1 },

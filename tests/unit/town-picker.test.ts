@@ -33,7 +33,8 @@ describe("Spec 24 — choosing a town", () => {
       expect(choiceOf(id, 17)).toEqual(c);
       expect(noteOf(c).length).toBeGreaterThan(20);
     }
-    for (const type of ["medium", "large", "major"] as const) expect(noteOf({ type, number: 1 })).toMatch(/still empty/);
+    expect(noteOf({ type: "medium", number: 1 })).toMatch(/whole city/);
+    for (const type of ["large", "major"] as const) expect(noteOf({ type, number: 1 })).toMatch(/still empty/);
     for (const type of ["rural", "small"] as const) expect(noteOf({ type, number: 1 })).not.toMatch(/empty|only drawn/);
     expect(titleOf({ type: "small", number: 1 }, { town: "Larkfield", people: 3410 })).toBe("Larkfield, about 3,410 people");
     expect(titleOf({ type: "small", number: 1 }, null)).toBe("");

@@ -158,7 +158,7 @@ export function walkFaults(s: Site): string[] {
   walks.forEach((w, k) => {
     if (!joined[k]) out.push("a walk that leads to no lot");
     // Each end has a reason to be there: in its last meter a stall, a place for buses, a shop's front or another walk beside it, or straight on a wall or
-    // another walk; pavement only for a path that comes from a door, or where a walk goes on across it.
+    // another walk; a door in the wall it runs along, no more than a few steps from its end; pavement only for a path that comes from a door, or where a walk goes on across it.
     // (A pool's deck is no path.)
     if (w.a <= 1.5 * w.b || pools.some((q) => overlap(w, q))) return;
     const more = walks.filter((_, m) => m !== k);
@@ -166,6 +166,7 @@ export function walkFaults(s: Site): string[] {
     const stalls = s.pads.filter((p) => (p.kind === "stalls" && !p.trailers) || p.buses).map(boxOfPad);
     const paved = [...lot, ...s.ways.map((v) => boxOfPad({ ...v, kind: "asphalt", length: LOTS.main.walk }))];
     const near = (e: number, along: number, over: number, a: number, b: number): Box => ({ ...w, x: w.x + e * along * w.dx + over * w.dz, z: w.z + e * along * w.dz - over * w.dx, a, b });
+    const doors = s.blocks.flatMap((b) => doorsOf(b, 0.4));
     const path = !stalls.some((q) => overlap(wider(w, 0.2), q));
     for (const e of [1, -1]) {
       const by = [near(e, w.a - 0.5, w.b + 0.1, 0.5, 0.1), near(e, w.a - 0.5, -w.b - 0.1, 0.5, 0.1)];
@@ -173,6 +174,7 @@ export function walkFaults(s: Site): string[] {
       const fine =
         by.some((t) => [...stalls, ...shops, ...more].some((q) => overlap(t, q))) ||
         [...walls, ...more].some((q) => overlap(on, q)) ||
+        doors.some((d) => inBox(near(e, w.a - 1.5, 0, 1.5, w.b), d.x, d.z)) ||
         (paved.some((q) => overlap(on, q)) && (path || more.some((q) => overlap(near(e, w.a + 6, 0, 6, 0.5 * w.b), q))));
       if (!fine) out.push("a walk that goes on to nowhere" + (process.env.WHERE ? ` ${(w.x + e * w.a * w.dx).toFixed(1)},${(w.z + e * w.a * w.dz).toFixed(1)}` : ""));
     }

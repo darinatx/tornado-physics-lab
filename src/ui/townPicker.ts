@@ -25,7 +25,8 @@ const EASY = 9999;
 const NOTES: Readonly<Record<string, string>> = {
   rural: "Farmland, farmsteads with their barns, grain bins and a silo here and there, and a hamlet where two highways cross.",
   small: "A whole small town with the farms round it.",
-  medium: "The whole city at its real size. So far homes, downtown, shops, apartments and industry are built: land for schools and parks is still empty.",
+  medium: "The whole city at its real size, from downtown to the last suburb.",
+  large: "The whole metro at its real size. So far only its streets and homes are built: land for everything else is still empty.",
   mixed: "Houses round a shopping strip and an industrial edge, planned by hand.",
   houses: "Homes everywhere, planned by hand.",
 };
@@ -53,7 +54,7 @@ export function another(c: TownChoice, u: number): TownChoice {
   const n = 1 + Math.floor(Math.min(u, 1 - 1e-9) * (EASY - 1));
   return { ...c, number: n >= c.number && c.number <= EASY ? n + 1 : n };
 }
-export const noteOf = (c: TownChoice): string => NOTES[c.type] ?? NOTES.medium!;
+export const noteOf = (c: TownChoice): string => NOTES[c.type] ?? NOTES.large!;
 /** What stands there: its name once it is known. */
 export function titleOf(c: TownChoice, place: TownPlace | null): string {
   if (!byNumber(c)) return "";

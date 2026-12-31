@@ -4,15 +4,17 @@
  */
 import { ROAD_CLASSES } from "../../config/roads";
 import { CITY_LAND as C, DOWNTOWN as D, LOTS, SMALL_TOWN as S, TILE, TOWN_ROADS, TOWN_STREETS as T, USE } from "../../config/towns";
+import { civicOf } from "./civic";
+import type { Civic } from "./civic";
 import { downtownOf } from "./downtown";
 import type { OldBlock } from "./downtown";
 import { draws, FOR, mix } from "./draws";
 import type { Draws } from "./draws";
 import type { TownPlan } from "./plan";
 import { downtownBlock } from "./siteDowntown";
-import { cornerShop, loneSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, shopsSite, sideShed, smallFlats, storeSite, truckYard, walkUpSite, yardSite } from "./sites";
+import { churchSite, cornerShop, fireSite, hallSite, highSchoolSite, hospitalSite, loneSite, mallSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, schoolSite, shopsSite, sideShed, smallFlats, storeSite, truckYard, walkUpSite, yardSite } from "./sites";
 import type { Site } from "./sites";
-import { along as spot, Siting, PAPER, trimmed } from "./siting";
+import { along as spot, inward, Siting, PAPER, trimmed } from "./siting";
 import type { Depths, Front, Maker, TileRoom } from "./siting";
 import { skylineOf } from "./skyline";
 import type { TilePlan } from "./tile";
@@ -27,11 +29,15 @@ export class CityTown extends Siting {
   /** The blocks of downtown and round it, by tile, numbered from its first corner. */
   private readonly old = new Map<number, OldBlock[]>();
   private readonly N: number;
+  /** Which pieces of land have a school, the hospital and so on. */
+  private readonly civic: ReadonlyMap<number, Civic>;
 
   constructor(p: TownPlan, t: TilePlan) {
     super(p, t);
     this.N = p.n / p.q;
     for (const k of p.cells) if (BUILT.has(p.use[k]!)) this.has.add(this.tileOf(k));
+    this.civic = civicOf(p, t);
+    for (const k of this.civic.keys()) this.has.add(this.tileOf(k));
     const down = downtownOf(p)!;
     const [nu, nv] = [Math.round(TILE / down.bw), Math.round(TILE / down.bd)];
     const [I, J] = [Math.round((down.mid.x - p.x0) / TILE), Math.round((down.mid.z - p.z0) / TILE)];
@@ -61,14 +67,18 @@ export class CityTown extends Siting {
     const room = this.bare(i, j);
     this.blocks(room, this.old.get(j * this.N + i) ?? []);
     for (const cell of this.cells(room)) {
-      const use = p.use[cell];
-      if (use === USE.shops) this.shops(room, cell);
+      const [use, role] = [p.use[cell], this.civic.get(cell)];
+      if (role === "mall") this.mall(room, cell);
+      else if (role === "school" || role === "highSchool") this.school(room, cell, role === "school" ? schoolSite : highSchoolSite);
+      else if (role && use === USE.open) this.alone(room, cell, role);
+      else if (use === USE.shops) this.shops(room, cell);
       else if (use === USE.flats && p.age[cell]) this.courts(room, cell);
       else if (use === USE.mobile) this.park(room, cell);
       else if (use === USE.industry) this.works(room, cell);
     }
     this.walkUps(room);
     this.belt(room);
+    this.churches(room);
     return room.sites;
   }
   /** Its pieces of land. */
@@ -199,12 +209,97 @@ export class CityTown extends Siting {
     return trimmed(this.depths(f, from + S.edge, from + this.p.c - S.edge, most, (q) => q === cell));
   }
 
-  /** Shops: large stores along the busier of its roads, rows of shops, small ones and offices along the other. */
+  /** Shops: large stores along the busier of its roads, or the hospital; rows of shops, small ones and offices along the other, or among them a church or a fire station. */
   private shops(room: TileRoom, cell: number): void {
     const { p } = this;
-    this.sides(room, cell, draws(p.number, FOR.sites, 21, cell)).forEach((f, k) =>
-      this.pack(f, this.own(f, cell, k ? C.shallow : C.deep), mix(p.number, FOR.sites, 22, cell, k), (q, left, had) => (k === 0 && had === 0 ? stores(q, left) : along(q, left))),
+    const role = this.civic.get(cell);
+    const hospital: Maker[] = Array.from({ length: 6 }, () => (q, o) => hospitalSite(q, o));
+    const roads = this.sides(room, cell, draws(p.number, FOR.sites, 21, cell));
+    // (Large stores go along the road that the street behind them doesn't leave.)
+    const own = (f: Front) => room.graph.nodes.some((n) => n.road && n.edges.some((e) => e.cls) && this.onSide(f, n) && this.cell(n.x + 5 * inward(f).x + f.ux, n.z + 5 * inward(f).z + f.uz) === cell);
+    if (roads.length > 1 && own(roads[0]!) && !own(roads[1]!)) roads.reverse();
+    roads.forEach((f, k) => {
+      if (k === 1 && (role === "church" || role === "fire")) this.one(f, this.own(f, cell, C.civic.churches.deep), mix(p.number, FOR.sites, 33, cell), role === "church" ? churchSite : fireSite, true);
+      const large = role === "hospital" && k === 0;
+      this.pack(f, this.own(f, cell, k ? C.shallow : large ? C.civic.land : C.deep), mix(p.number, FOR.sites, 22, cell, k), (q, left, had) => (k || had ? along(q, left) : large ? hospital : stores(q, left)));
+    });
+    const B = C.behindShops;
+    this.inner(room, cell, B.deep).forEach(({ f, d }, k) =>
+      this.pack(f, d, mix(p.number, FOR.sites, 44, cell, k), (r) => {
+        const v = r();
+        const office: Maker = (q, o) => officeSite(q, o);
+        const lone: Maker = (q, o) => loneSite(q, o);
+        const court: Maker = (q, o) => openCourt(q, o, q.int(...B.rows), q.in(...B.long));
+        return v < B.office ? [office, lone] : v < B.office + B.lone ? [lone] : v < B.office + B.lone + B.court ? [court, (q, o) => rowCourt(q, o, 1, q.in(38, 45)), lone] : [(q, o) => yardSite(q, o), lone];
+      }, { empty: B.empty }),
     );
+  }
+  /** Both sides of the street of a piece of land's own (worksStreets.ts), as far as they lie on it. */
+  private inner(room: TileRoom, cell: number, most: number): { f: Front; d: Depths }[] {
+    return this.streetFronts(room).flatMap((f) => {
+      if (!f.cls) return [];
+      const [a, b] = [Math.max(0, this.start(f, cell)), Math.min(f.len, this.start(f, cell) + this.p.c)];
+      const m = spot(f, (a + b) / 2, 20);
+      return b - a > S.least && this.cell(m.x, m.z) === cell ? [{ f, d: trimmed(this.depths(f, a, b, most, (q) => q === cell)) }] : [];
+    });
+  }
+  /** One site of a kind somewhere along a front, or at one of its ends, where its land is free. */
+  private one(f: Front, d: Depths, seed: number, make: Maker, end = false): boolean {
+    for (let t = 0; t < 2 * S.tries; t++) {
+      const [own, r] = [mix(seed, t), draws(seed, t, 1)];
+      const { w, d: deep, ways } = make(draws(own), PAPER);
+      if (w > d.b - d.a) continue;
+      const s = end ? (r.is(0.5) ? d.a + w / 2 : d.b - w / 2) : r.in(d.a + w / 2, d.b - w / 2);
+      if (deep > d.least(s - w / 2, s + w / 2)) continue;
+      const outs = ways.filter((v) => v.dz < -0.9).map((v) => s + v.x);
+      if (f.side >= 0 && t < S.tries && f.room.outs[f.side]!.some((o) => outs.some((v) => Math.abs(o - v) < LOTS.waysApart))) continue;
+      this.add(f, this.place(f, s, 0, own, make));
+      return true;
+    }
+    return false;
+  }
+  /** The mall on a piece of land of its own, its front to the busier road. */
+  private mall(room: TileRoom, cell: number): void {
+    const { p } = this;
+    const f = this.sides(room, cell, draws(p.number, FOR.sites, 34, cell))[0]!;
+    const d = this.own(f, cell, p.c);
+    this.one(f, d, mix(p.number, FOR.sites, 35, cell), (r, o) => mallSite(r, o, d.b - d.a, d.least(d.a, d.b)));
+  }
+  /** A school by the quieter of its park's roads, the rest of the park its playing fields. */
+  private school(room: TileRoom, cell: number, make: Maker): void {
+    const { p } = this;
+    for (const f of this.sides(room, cell, draws(p.number, FOR.sites, 36, cell)).reverse()) if (this.one(f, this.own(f, cell, C.civic.land), mix(p.number, FOR.sites, 37, cell), make)) return;
+  }
+  /** A church or a fire station on open land by a neighborhood. */
+  private alone(room: TileRoom, cell: number, role: Civic): void {
+    const { p } = this;
+    for (const f of this.sides(room, cell, draws(p.number, FOR.sites, 38, cell)).reverse()) if (this.one(f, this.own(f, cell, C.civic.churches.deep), mix(p.number, FOR.sites, 39, cell), role === "fire" ? fireSite : churchSite)) return;
+  }
+  /** Churches among the houses of the old blocks, at a block's end; the town hall with the police as near downtown as there is room. */
+  private churches(room: TileRoom): void {
+    const { p } = this;
+    const ok = (k: number) => p.use[k] === USE.homes || p.use[k] === USE.main;
+    const put = (list: { f: Front; a: number; b: number }[], seed: number, make: Maker): boolean =>
+      list.some((o, k) => {
+        const site = this.shallow(make, mix(seed, k), S.church.deep);
+        const s = this.corner(o.f, site, draws(seed, k, 1).is(0.5), ok, o.a, o.b);
+        if (s !== null) this.add(o.f, this.place(o.f, s, 0, site.seed, make));
+        return s !== null;
+      });
+    for (const cell of this.cells(room)) {
+      if (this.civic.get(cell) !== "church" || p.use[cell] !== USE.homes || p.age[cell] !== 0) continue;
+      const r = draws(p.number, FOR.sites, 40, cell);
+      const here = this.faces(room).filter((o) => { const q = spot(o.f, (o.a + o.b) / 2, 20); return this.cell(q.x, q.z) === cell; });
+      put(here.map((o) => ({ o, v: r() })).sort((u, v) => u.v - v.v).map((u) => u.o), mix(p.number, FOR.sites, 41, cell), churchSite);
+    }
+    // (Downtown's middle is where four tiles meet: the hall is in the one with the most land for it.)
+    const { mid } = downtownOf(p)!;
+    const [I, J] = [Math.round((mid.x - p.x0) / TILE), Math.round((mid.z - p.z0) / TILE)];
+    const four = [0, 1, 2, 3].map((q) => ({ i: I - (q % 2), j: J - (q >> 1), v: mix(p.number, FOR.sites, 42, q) / 2 ** 32 }));
+    const most = four.map((o) => ({ ...o, v: o.v + this.cells(o).filter(ok).length })).sort((u, v) => v.v - u.v)[0]!;
+    if (most.i !== room.i || most.j !== room.j) return;
+    const far = (o: { f: Front; a: number; b: number }) => { const m = spot(o.f, (o.a + o.b) / 2); return Math.hypot(m.x - mid.x, m.z - mid.z); };
+    put(this.faces(room).sort((u, v) => far(u) - far(v)), mix(p.number, FOR.sites, 43), hallSite);
   }
   /** Newer apartments: courts along both of its roads, each with its own way out. */
   private courts(room: TileRoom, cell: number): void {
@@ -236,12 +331,7 @@ export class CityTown extends Siting {
       list.forEach(({ f, d, sheds }, k) => this.pack(f, d, mix(p.number, FOR.sites, 32, cell, first + k), kinds(sheds), { empty: W.empty }));
     // (Along its road the lots go in first, then on both sides of the street; along the road the street leaves, what is left.)
     fill(roads.slice(0, 1).map((f) => ({ f, d: this.own(f, cell, W.deep), sheds: W.sheds[0] })), 0);
-    const street = this.streetFronts(room).flatMap((f) => {
-      if (!f.cls) return [];
-      const [a, b] = [Math.max(0, this.start(f, cell)), Math.min(f.len, this.start(f, cell) + p.c)];
-      return b - a > S.least && this.cell(spot(f, (a + b) / 2, 20).x, spot(f, (a + b) / 2, 20).z) === cell ? [{ f, d: trimmed(this.depths(f, a, b, W.deep, (q) => q === cell)), sheds: W.sheds[1] }] : [];
-    });
-    fill(street, 1);
+    fill(this.inner(room, cell, W.deep).map((o) => ({ ...o, sheds: W.sheds[1] })), 1);
     fill(roads.slice(1).map((f) => ({ f, d: this.own(f, cell, W.deep), sheds: 0 })), 3);
   }
   /** A mobile home park along the quieter of its roads. */

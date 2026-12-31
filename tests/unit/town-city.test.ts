@@ -148,7 +148,8 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
       for (const [i, j] of tilesWith(p, USE.downtown)) {
         const { sites, homes: list } = layTile(t, i, j);
         for (const h of list) homes[d.belt(h.spec.x, h.spec.z)]!++;
-        const own = sites.filter((s) => s.kind !== "downtown").map((s) => ({ s, far: d.belt(s.x + 15 * Math.sin(s.yaw), s.z + 15 * Math.cos(s.yaw)) })).filter((o) => o.far);
+        // (Churches and the town hall stand there too.)
+        const own = sites.filter((s) => !["downtown", "church", "hall"].includes(s.kind)).map((s) => ({ s, far: d.belt(s.x + 15 * Math.sin(s.yaw), s.z + 15 * Math.cos(s.yaw)) })).filter((o) => o.far);
         for (const { s, far } of own) {
           shops[far]!++;
           expect(s.blocks.length).toBe(1);
@@ -184,7 +185,10 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
   });
 
   test("TOWN-34, TOWN-35, TOWN-44, TOWN-45: shops, stores and offices stand on their land along the main road, whole in their tile, a store on most pieces, their ways out well apart, and every lot can be used", () => {
-    expect(new Set(shops.map((s) => s.site.kind))).toEqual(new Set(["store", "shops", "office"]));
+    // (What else stands on that land: town-civic.test.ts.)
+    const kinds = new Set(shops.map((s) => s.site.kind));
+    for (const k of ["store", "shops", "office"] as const) expect(kinds).toContain(k);
+    expect([...kinds].filter((k) => !["store", "shops", "office", "court", "yard", "church", "fire", "hospital", "mall"].includes(k))).toEqual([]);
     const tiles = new Map<string, Site[]>();
     for (const { n, i, j, site } of shops) {
       const { p, t } = cities[n - 1]!;

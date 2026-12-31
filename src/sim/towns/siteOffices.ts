@@ -50,8 +50,8 @@ function carsBehind(r: Draws, p: Place, O: Behind, flats: boolean, brick = false
   for (let k = flats ? 0 : 1; k <= 4; k++)
     for (let v = least; v <= Math.max(least, L.deadEnd); v += STALL / 2) {
       const had = count(k, v);
-      // (A row may hold more than the longest building beside its drive has homes for.)
-      const over = flats ? Math.max(0, had - (v - PATH - 1) * deep * stories * rate) : 0;
+      // (A row may hold more than the longest building beside its drive has homes for, or by more than a little an office.)
+      const over = Math.max(0, had - (flats ? 1 : 1.1) * (v - PATH - 1) * deep * stories * rate);
       const miss = Math.abs(had - wanted) + 4 * over;
       if (miss < off - 0.5) [n, long, off] = [k, v, miss];
     }
