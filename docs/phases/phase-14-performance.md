@@ -308,7 +308,7 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 ## Left out, and why
 
 - **Computing the storm ahead of what is shown,** like a video buffer. It would hide slow physics instead of speeding it up, needs save points and
-  much memory, and belongs with Phase 21's replays. It is the fallback if slice D can't bring the detail zone or 4× within reach; the user decides then.
+  much memory, and belongs with Phase 22's replays. It is the fallback if slice D can't bring the detail zone or 4× within reach; the user decides then.
 - **Coarser time steps, freezing moving debris, simpler physics where the camera isn't looking.** The first two were tried and left pieces in the ground and in the
   air; the last would make the damage depend on where you look.
 - **WebAssembly or flat arrays for the debris field.** Its own step is about 7% of the pass, so even twice as fast saves little.

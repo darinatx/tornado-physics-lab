@@ -319,7 +319,7 @@ pieces vanish about 15 m away from the houses, and a falling tree can push rubbl
 All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:
-- City generation, highways and overpasses, more kinds of structures, visual polish, sound and replay.
+- City generation, a new look for trees and buildings, highways and overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).
