@@ -402,6 +402,15 @@ export const CITY_LAND = {
   truckYard: { width: [14, 22], depth: [12, 18], lawn: [4, 11], rows: [44, 88], lane: 23 },
   /** Mobile home parks: how deep. */
   park: { deep: [205, 260] },
+  /** Schools: people to each (2,200 to 3,500 in Texas and the US), how many are high schools (27 for 100 elementary ones and the middle schools round Wichita; estimate), the least share
+   *  of its piece of land that highways leave it; m of chance in choosing them, and how far from the middle the first high school is about; stalls for each m² of a high school's floor (one for every
+   *  4 seats of 12 m²), and how deep its lot goes. The hospital: people to each (one for 25,000 to 45,000 in medium cities, here one with 8 stories), about how far from the middle; stalls for each m² of floor *(estimate)*.
+   *  The mall: stalls for each m² of all its floor (4.3 per 100 m² of what is let, four fifths of it; estimate). */
+  civic: {
+    schools: { people: 2900, room: 0.6, high: 0.18, luck: 500, first: 1800, rate: 1 / 48, deep: 140 },
+    hospital: { people: 50000, from: 1100, luck: 700, rate: 0.022, deep: 150, lawn: [9, 20] },
+    mall: { rate: 0.034 },
+  },
   /** A row of shops behind its own field of rows that lead to the doors: double rows, how deep the shops are, and the lane behind them. */
   plaza: { modules: [3, 5], depth: [15, 21], lane: 6.1 },
 } as const;

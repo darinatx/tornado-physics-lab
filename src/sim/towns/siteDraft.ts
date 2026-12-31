@@ -14,7 +14,7 @@ import type { DriveLine, Pad, PadKind } from "../../core/terrain/roads";
 import { pickClass } from "../city";
 import type { Draws } from "./draws";
 
-export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park" | "farm" | "downtown" | "office";
+export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park" | "farm" | "downtown" | "office" | "hospital" | "mall";
 
 /** A strip of a lot; stalls with who parks there: how many of them are taken at the building's end of the lot and at the far one, and whether by
  *  trailers. */
