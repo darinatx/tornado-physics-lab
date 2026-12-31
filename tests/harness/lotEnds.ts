@@ -3,7 +3,7 @@ import { LOTS } from "../../src/config/towns";
 import { ENTRY } from "../../src/config/blockTypes";
 import { bayOpening } from "../../src/core/blocks/contact";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
-import { bayCenter, blockToWorld } from "../../src/core/blocks/layout";
+import { bayCenter, blockToWorld, streetFace } from "../../src/core/blocks/layout";
 import type { BlockSpec } from "../../src/core/blocks/types";
 import { LOCAL_NORMALS } from "../../src/core/damage/layout";
 import type { LotPad, Site } from "../../src/sim/towns/sites";
@@ -129,14 +129,15 @@ export function openEnds(s: Site): string[] {
   return out;
 }
 
-/** The strip along a building's front, or along any of its walls. */
+/** The strip along the wall a building shows the street, or along any of its walls. */
 const beside = (b: BlockSpec, face: "front" | "any"): Box[] => {
   const strip = (lx: number, lz: number, a: number, c: number): Box => {
     const p = blockToWorld(b, lx, 0, lz);
     return { ...boxOfBlock(b), x: p.x, z: p.z, a, b: c };
   };
-  const front = strip(0, -b.depth / 2 - 0.1, 0.45 * b.width, 0.1);
-  return face === "front" ? [front] : [front, strip(0, b.depth / 2 + 0.1, 0.45 * b.width, 0.1), strip(-b.width / 2 - 0.1, 0, 0.1, 0.45 * b.depth), strip(b.width / 2 + 0.1, 0, 0.1, 0.45 * b.depth)];
+  // (By the numbers of the walls: 3 is the front.)
+  const all = [strip(b.width / 2 + 0.1, 0, 0.1, 0.45 * b.depth), strip(0, b.depth / 2 + 0.1, 0.45 * b.width, 0.1), strip(-b.width / 2 - 0.1, 0, 0.1, 0.45 * b.depth), strip(0, -b.depth / 2 - 0.1, 0.45 * b.width, 0.1)];
+  return face === "front" ? [all[streetFace(b)]!] : all;
 };
 /** Buildings no walk leads to from where one parks, and walks that end in the grass. */
 export function walkFaults(s: Site): string[] {

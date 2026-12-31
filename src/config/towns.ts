@@ -364,6 +364,8 @@ export const CITY_LAND = {
   office: { floor: [1000, 2600], stories: [2, 3], depth: [18, 25], lawn: [7, 13], gap: [3.5, 8], least: 24, most: 42 },
   /** Apartments on an old lot, their cars behind them: the same (half an old block is 42 m deep). */
   walkUp: { floor: [620, 1600], stories: [2, 3], depth: [12.5, 14], lawn: [3.2, 4.6], gap: [3.5, 4.2], least: 22, most: 42 },
+  /** How many of these are old brick with flat roofs (the user, 2026-12-30), and their sizes: long side to the street, no longer than the brick fits. *(estimates, look)* */
+  brickWalkUp: { share: 0.5, floor: [700, 1400], stories: [2, 3], depth: [12.5, 15], lawn: [3.2, 4.6], gap: [3.5, 4.2], least: 20, most: 32 },
   /** A small shop or office on an old lot of its own, its cars beside it: how deep such a lot may be (half an old block), the lawn before it; and of each kind how
    *  wide and deep, its stories, and how many of them there are. */
   lone: {
@@ -378,11 +380,13 @@ export const CITY_LAND = {
       { type: "stripMall", width: [14, 20], depth: [11, 14.5], stories: 1, share: 0.24 },
       { type: "lowRise", width: [14, 18], depth: [14, 17], stories: 2, share: 0.26 },
     ],
-    /** The same with apartments: four to a building, and more. */
+    /** The same with apartments: four to a building, and more; half of them old brick with flat roofs (the user, 2026-12-30), narrow ends to the street. */
     flats: [
-      { type: "apartments", width: [15, 19], depth: [12, 13.5], stories: 2, share: 0.5 },
-      { type: "apartments", width: [24, 34], depth: [12.5, 14], stories: 2, share: 0.35 },
-      { type: "apartments", width: [24, 30], depth: [12.5, 14], stories: 3, share: 0.15 },
+      { type: "apartments", width: [15, 19], depth: [12, 13.5], stories: 2, share: 0.24 },
+      { type: "apartments", width: [24, 34], depth: [12.5, 14], stories: 2, share: 0.18 },
+      { type: "apartments", width: [24, 30], depth: [12.5, 14], stories: 3, share: 0.08 },
+      { type: "oldBrick", width: [10, 13], depth: [15, 19], stories: 2, share: 0.26 },
+      { type: "oldBrick", width: [11, 14], depth: [15, 20], stories: 3, share: 0.24 },
     ],
   },
   /** Apartments on old blocks: how often the next lot along a street has some, houses between; how many of them are small buildings, and courts whose rows are so long; as deep as

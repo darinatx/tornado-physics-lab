@@ -22,10 +22,10 @@ interface Behind {
 /** An office behind its lawn, its cars behind it. */
 export const officeSite = (r: Draws, p: Place): Site => carsBehind(r, p, C.office, false);
 /** Apartments on an old lot: one building by its street, its cars behind it (Spec 24, Slice F). */
-export const walkUpSite = (r: Draws, p: Place): Site => carsBehind(r, p, C.walkUp, true);
+export const walkUpSite = (r: Draws, p: Place): Site => (r.is(C.brickWalkUp.share) ? carsBehind(r, p, C.brickWalkUp, true, true) : carsBehind(r, p, C.walkUp, true));
 
 /** One building, its cars behind it in rows across its whole width; the drive to them past one side, a walk beside it. */
-function carsBehind(r: Draws, p: Place, O: Behind, flats: boolean): Site {
+function carsBehind(r: Draws, p: Place, O: Behind, flats: boolean, brick = false): Site {
   const rate = flats ? L.rate.flat / L.homeFloor : L.rate.office;
   const taken = flats ? L.taken.flats : L.taken.yards;
   const [floor, stories, deep, lawn] = [r.in(...O.floor), r.int(...O.stories), r.in(...O.depth), r.in(...O.lawn)];
@@ -69,7 +69,9 @@ function carsBehind(r: Draws, p: Place, O: Behind, flats: boolean): Site {
   for (let k = 0; k < n; k++) s.cap(true, x0 + long, lot + k * MODULE + DEEP, lot + k * MODULE + DEEP + AISLE);
   if (!n) s.cap(true, x0 + long, lot, lot + AISLE);
   const at = x0 + PATH + 1 + width / 2 + r() * (long - PATH - 1 - width);
-  s.stand(flats ? "apartments" : "lowRise", p.id, at, lawn + deep / 2, FACE.road, { width, depth: deep, stories });
+  // (Old brick has its joists from one long wall to the other: it stands with its own front to the side.)
+  if (brick) s.stand("oldBrick", p.id, at, lawn + deep / 2, FACE.left, { width: deep, depth: width, stories, plain: true });
+  else s.stand(flats ? "apartments" : "lowRise", p.id, at, lawn + deep / 2, FACE.road, { width, depth: deep, stories });
   // Walks: beside the drive from the cars to the front, and from their heads to a door behind.
   const back = n ? lot - PATH : lot;
   s.walk(x0, lawn - 1 - PATH, x0 + PATH, back);
@@ -85,17 +87,17 @@ function carsBehind(r: Draws, p: Place, O: Behind, flats: boolean): Site {
 }
 
 /** A small shop or office on an old lot of its own; the same for a few apartments. */
-export const loneSite = (r: Draws, p: Place): Site => carsBeside(r, p, C.lone.kinds);
-export const smallFlats = (r: Draws, p: Place): Site => carsBeside(r, p, C.lone.flats);
+export const loneSite = (r: Draws, p: Place): Site => carsBeside(r, p, C.lone.kinds, false);
+export const smallFlats = (r: Draws, p: Place): Site => carsBeside(r, p, C.lone.flats, true);
 
 type Kind = (typeof C.lone.kinds)[number] | (typeof C.lone.flats)[number];
 /** One building behind a strip of lawn, its cars beside it in one row along a lane, or where it needs more in one on both sides. */
-function carsBeside(r: Draws, p: Place, kinds: readonly Kind[]): Site {
+function carsBeside(r: Draws, p: Place, kinds: readonly Kind[], flats: boolean): Site {
   const O = C.lone;
   let v = r();
   const kind = kinds.find((k) => (v -= k.share) < 0) ?? kinds[0]!;
   const [width, depth, lawn] = [r.in(kind.width[0], kind.width[1]), r.in(kind.depth[0], kind.depth[1]), r.in(...O.lawn)];
-  const [office, flats] = [kind.type === "lowRise", kind.type === "apartments"];
+  const office = kind.type === "lowRise";
   const homes = flats ? Math.round((width * depth * kind.stories) / L.homeFloor) : 0;
   const needs = Math.round(flats ? homes * L.rate.flat : width * depth * kind.stories * (office ? L.rate.office : L.rate.shop));
   const taken = flats ? L.taken.flats : L.taken.shops;
@@ -109,7 +111,7 @@ function carsBeside(r: Draws, p: Place, kinds: readonly Kind[]): Site {
   // (What is left of half a block behind it is its back yard.)
   const least = Math.max(lawn + depth, end) + L.side;
   const s = new Draft(r, w, Math.max(least, Math.min(O.deep, least + r.in(...O.yard))), 15);
-  s.stand(kind.type, p.id, x0 + width / 2, lawn + depth / 2, FACE.road, { width, depth, stories: kind.stories });
+  s.stand(kind.type, p.id, x0 + width / 2, lawn + depth / 2, FACE.road, { width, depth, stories: kind.stories, ...(flats && kind.type === "oldBrick" && { plain: true }) });
   if (one) {
     const at = lot + PATH;
     s.rows(false, L.lawn, end, at + DEEP / 2, -1, taken, { lawn: false });

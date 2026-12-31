@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.56) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.57) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
 and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60;
@@ -489,6 +489,7 @@ counts and names its old streets from its own center, so two suburbs can both ha
   - a third a *small one* of a few homes with its cars beside it;
   - the rest two or three buildings round a lot, as in small towns.
   With the houses that makes 1,950 homes a km² where the plan counts 2,200 *(measured)*.
+  **Half of the first two kinds are old brick with flat roofs** (the user, 2026-12-30, who couldn't find the apartments from the air: wooden ones have the houses' roofs and colors): Spec 22's old brick building with ordinary windows, a walk-up of 20 to 32 m with its long side to the street, a small one of 10 to 14 m with its narrow end to it, both of 2 or 3 stories.
 - **Newer apartments** stand in courts along both main roads of their piece, a large one with a drive right round it (146 to 188 m wide, 128 to 172 deep) where there is room, else smaller ones. In a deep court a second row of buildings stands on the lawn inside; the path across ends at the walk along the inner fronts, not at a back wall.
 - **Mobile home parks** lie along the quieter road of their piece, 205 to 260 m deep, their lanes 40 m from every main road (TOWN-39).
 - **Works** have a street of their own, for a piece of land 402 m square is far deeper than a lot. It leaves the quieter of the two main roads, 272 to 292 m from the middle of the busier one: room there for a shed with its trucks' court, and for one more along the street. It runs straight to a turning circle; where the next piece is for works too it goes through to the next main road. It is across from another street or 60 m from it, keeps off highways' land, is as wide as a collector, 
@@ -813,9 +814,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 71. **Works get a street of their own, by the plan's rule for streets and not as part of a lot** (slice F): what lies more than a lot's depth from the main roads, two fifths of a piece with two of them and more with one, would stay bare, and a drive as long as a street for one lot is what no real works has. The street comes from the plan and the tile, like all others, so both tiles beside a road agree on it without asking each other.
 72. **Old apartments stand one by one among houses** (slice F), not in courts: before 1950 lots were a block's, and a court with a drive round it needs more land than half an old block. It is the same rule as for the shops round downtown.
+73. **Brick apartments are Spec 22's old brick building** (slice F, the user's wish of 2026-12-30), not a type of their own: such flats and old main streets were built alike, brick walls that carry wooden floors, and fell alike. Their stories are 4 m high as a shop's are, a little more than flats had; a type of its own for that isn't worth it. The long ones stand with the type's own front to the side, so that joists still go the short way.
 
 ## Changelog
 
+- v0.57 (2026-12-30, slice F, the user's wish): half of the old apartments are brick with flat roofs; decision 73. **Cost:** under Cost.
 - v0.56 (2026-12-30, slice F): *Slice F: apartments, works and mobile home parks* new; decisions 71 and 72; names for works' streets; TOWN-45 widened. No homes, streets or main roads of the plan change. **Cost:** typed buildings on 9 to 14 km² more of a city (56 to 89 pieces of land in cities 1 to 3), at most as dense as a small town's works and courts; to be measured with the whole city (Cost).
 - v0.55 (2026-12-30, slice F, the user's wishes): a mixed belt between downtown and the neighborhoods; no block of shops by itself among houses; TOWN-45 says so; decision 70. **Cost:** 70 to 130 more typed buildings a city; to be measured with downtown (Cost).
 - v0.54 (2026-12-30, slice F, the user's wishes): each medium city's downtown is smaller, has an outline of its own and thins out from the center, and the old main streets round it are built, shops among houses; decisions 68 and 69; TOWN-37 and TOWN-45 say so. High-rises move with it. **Cost:** nothing by itself; downtown's cost is still to be bought back (Cost).

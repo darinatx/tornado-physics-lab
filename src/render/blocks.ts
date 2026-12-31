@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { BLOCK_TYPES, ENTRY } from "../config/blockTypes";
 import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
 import { bayOpening, FLOOR_T } from "../core/blocks/contact";
-import { blockColumns, blockToWorld, glassOf } from "../core/blocks/layout";
+import { blockColumns, blockToWorld, glassOf, streetFace } from "../core/blocks/layout";
 import { BLOCK_ROOF_COLOR, blockRoofColor, blockWallColor, canopyY, farmTrim, gateColor, gateLeaves, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL, noParapet } from "../core/blocks/types";
@@ -296,9 +296,9 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     if (t.unit) {
       if (!(st & BAY.trim)) on(0, b.floorY / 2, -0.02, w.len, b.floorY, 0.04, BLOCK_COLORS.skirting);
     } else if (t.timber) {
-      // A cornice along the front, a stone coping on the other walls, stone over each window and a shop's sign over its glass.
+      // A cornice along the wall by the street, a stone coping on the other walls, stone over each window and a shop's sign over its glass.
       if (!w.story && !(st & (BAY.trim | BAY.wall)) && !((w.inner ?? 0) & BAY.trim)) {
-        if (w.face === 3) on(0, top - T.cornice[1] / 2, T.cornice[0] / 2, w.len, T.cornice[1], T.cornice[0], BLOCK_COLORS.cornice[b.id % BLOCK_COLORS.cornice.length]!);
+        if (w.face === streetFace(b)) on(0, top - T.cornice[1] / 2, T.cornice[0] / 2, w.len, T.cornice[1], T.cornice[0], BLOCK_COLORS.cornice[b.id % BLOCK_COLORS.cornice.length]!);
         else on(0, top - T.fascia / 4, T.trim / 2, w.len, T.fascia / 2, T.trim, BLOCK_COLORS.lintel);
       }
       const o = st & BAY.wall ? null : bayOpening(b, i);

@@ -1,6 +1,8 @@
 /** Spec 24, Slice F: apartments, works and mobile home parks of a medium city. */
 import { beforeAll, describe, expect, test } from "vitest";
 import { HOMES_PER_KM2, TILE, USE } from "../../src/config/towns";
+import { streetFace } from "../../src/core/blocks/layout";
+import { LOCAL_NORMALS } from "../../src/core/damage/layout";
 import { pathEnd, pathStart } from "../../src/core/terrain/paths";
 import { planTown } from "../../src/sim/towns/plan";
 import type { TownPlan } from "../../src/sim/towns/plan";
@@ -76,6 +78,22 @@ describe("Spec 24 — a medium city's apartments, works and mobile home parks", 
       const planned = l.reduce((v, o) => v + HOMES_PER_KM2[use === USE.flats ? "flats" : "mobile"] * o.room * c * c * 1e-6, 0);
       expect(laid / planned).toBeGreaterThan(0.85);
       expect(laid / planned).toBeLessThan(1.15);
+    }
+  });
+
+  test("TOWN-45, BLDG-34: about half of the old apartments by themselves are brick of 2 or 3 stories with ordinary windows, their door and cornice toward the street", () => {
+    const own = lands.filter((o) => o.use === USE.flats && o.old).flatMap((o) => o.sites).filter((s) => s.blocks.length === 1);
+    const brick = own.filter((s) => s.blocks[0]!.type === "oldBrick");
+    expect(brick.length / own.length).toBeGreaterThan(0.4);
+    expect(brick.length / own.length).toBeLessThan(0.6);
+    for (const s of brick) {
+      const b = s.blocks[0]!;
+      expect(b.plain).toBe(true);
+      expect([2, 3]).toContain(b.stories);
+      const n = LOCAL_NORMALS[streetFace(b)]!;
+      const [x, z] = [n.x * Math.cos(b.yaw) + n.z * Math.sin(b.yaw), n.z * Math.cos(b.yaw) - n.x * Math.sin(b.yaw)];
+      // (Out of the lot, against the way it goes back from the street.)
+      expect(x * Math.sin(s.yaw) + z * Math.cos(s.yaw)).toBeCloseTo(-1, 5);
     }
   });
 

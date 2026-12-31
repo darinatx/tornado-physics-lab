@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.28) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.29) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -209,7 +209,7 @@ walls that nothing ties it to, and then at the walls, which had only the roof to
 - **Side by side** (attached shops, "Buildings of several blocks"): a wall bay that a neighbor's wall stands against isn't loaded by the wind **as long as that wall stands with its own floor or roof on it.** When the neighbor goes, or its roof, the bay is an outside wall
   like any other. So a row is eaten from its open end or from above, and two walls left standing back to back don't hold each other up for good. The calm screen and the waiting (BLDG-11, 32) leave that shelter out, which only makes them look sooner:
   nothing has to be woken when a neighbor falls.
-- **Openings:** storefront windows along the ground story of the front, narrower ones above and in every wall that is free. `plain` gives a building ordinary windows on its ground story too: the town hall.
+- **Openings:** storefront windows along the ground story of the front, narrower ones above and in every wall that is free. `plain` gives a building ordinary windows on its ground story too: the town hall, and *(v1.29)* old apartments. Such a building shows the street the wall its first door is in, whichever of the four that is, and has its cornice there.
 - **Rooftop units** it has none.
 
 | Part | Value | Source or note |
@@ -1064,6 +1064,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.29 (2026-12-30, Phase 16 slice F, the user's wish): old brick buildings as apartments too (Spec 24): with ordinary windows all round the cornice is on the wall with the first door. Looks only; the town hall's stays where it was. **Cost:** none by itself.
 - v1.28 (2026-12-30, Phase 16 slice F): a town's plan may give a mid-rise its stories, up to 18, and its exact width and depth (Spec 24, downtown). Buildings without a plan come out as before. **Cost:** none.
 - v1.27 (2026-12-30, Phase 16 slice E): farm buildings (Spec 25) join the framework: barns and machine sheds as box types on DI 1, bins and tower silos as a round family of their own on C-5, both with their "destroyed" rows. Their medians are held in open country by FARM-08 and not by BLDG-09, whose passes run at a type's sites in the mixed town, which has none of them. The other types and both hand-made towns are unchanged, and BLDG-04 has a test that holds the order in which a building draws its strengths. **Cost:** in Spec 25. Approved.
 - v1.26 (2026-12-30, Phase 16 slice D; the user on the storm over a small town: "The downtown buildings in a small town should not be steel reinforced"): old brick buildings, a type of their own (BLDG-34, 35; decision 25), with DI 9's table. Generated towns' main streets and town halls are

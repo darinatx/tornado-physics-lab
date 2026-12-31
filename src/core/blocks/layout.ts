@@ -249,6 +249,8 @@ export function entryPlace(spec: BlockSpec, face: number, u: number, width: numb
 }
 
 /** The glass a bay has: a storefront's on the ground story's front, where the type has one. */
+/** The wall a building shows the street: its front, or for one with ordinary windows all round the wall its first door is in (apartments stand with their long side to the street). */
+export const streetFace = (b: Pick<BlockSpec, "plain" | "entries">): number => (b.plain && b.entries?.length ? b.entries[0]!.face : 3);
 export const glassOf = (t: BlockType, face: number, ground: boolean, plain?: true): { width: number; height: number; sill?: number } => (t.shopFront && ground && face === 3 && !plain ? t.shopFront : t.glass);
 /** Its width in a bay this long (m): a curtain wall's runs nearly from column to column. */
 const glassWidth = (t: BlockType, face: number, ground: boolean, len: number, plain?: true): number => Math.min(glassOf(t, face, ground, plain).width, len * (t.family === "framed" ? 0.95 : 0.8));
