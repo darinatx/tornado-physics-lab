@@ -3,6 +3,7 @@
  * along one, each whole on free land. What goes where is the small town's (smallTown.ts) and the city's (cityTown.ts).
  */
 import { ROAD_CLASSES } from "../../config/roads";
+import type { RoadClassId } from "../../config/roads";
 import { STREETS } from "../../config/terrain";
 import { LOTS, SMALL_TOWN as S, TILE, TOWN_ROADS } from "../../config/towns";
 import { pathAt } from "../../core/terrain/paths";
@@ -30,6 +31,8 @@ export interface Front {
   side: number;
   /** From this line to the road's curb. */
   verge: number;
+  /** What street it is, where it isn't a neighborhood's. */
+  cls?: RoadClassId;
 }
 export interface TileRoom extends Room {
   i: number;
@@ -109,9 +112,10 @@ export class Siting {
 
   /**
    * Sites side by side along a front from a to b, each whole on free land, as many as fit. `next`: what may come next, the most wanted first, given the room left
-   * and what stands there already. Of several tries the one that fills the front best with ways out far enough apart; what is left over goes between them.
+   * and what stands there already. Of several tries the one that fills the front best with ways out far enough apart; what is left over goes between them. `empty`: the share
+   * of them left out again.
    */
-  protected pack(f: Front, d: Depths, seed: number, next: (r: Draws, left: number, had: number) => Maker[], { ways = true, tries = S.tries }: { ways?: boolean; tries?: number } = {}): number {
+  protected pack(f: Front, d: Depths, seed: number, next: (r: Draws, left: number, had: number) => Maker[], { ways = true, tries = S.tries, empty = 0 }: { ways?: boolean; tries?: number; empty?: number } = {}): number {
     let [best, most]: [{ s: number; seed: number; make: Maker }[], number] = [[], 0];
     const span = d.b - d.a;
     for (let t = 0; t < tries && most < 0.85 * span; t++) {
@@ -157,14 +161,17 @@ export class Siting {
       const score = filled * (1 - 0.4 * crowded);
       if (score > most) [best, most] = [spread, score];
     }
-    for (const o of best) this.add(f, this.place(f, o.s, 0, o.seed, o.make));
-    return best.length;
+    // (Some of the lots still to be sold.)
+    const built = best.filter((o) => !empty || draws(o.seed, 1)() >= empty);
+    for (const o of built) this.add(f, this.place(f, o.s, 0, o.seed, o.make));
+    return built.length;
   }
 
   /** The blocks along a tile's side: from curb to curb between the streets that come out there, and whether a street runs at each end. */
   protected blocksOf(f: Front): Block[] {
     const { room } = f;
-    const cuts = room.graph.nodes.filter((n) => n.road && this.onSide(f, n)).map((n) => ({ s: (n.x - f.x) * f.ux + (n.z - f.z) * f.uz, half: STREETS.half as number, verge: S.verge as number }));
+    // (A street into land for works parts no old block.)
+    const cuts = room.graph.nodes.filter((n) => n.road && !n.edges.some((e) => e.cls) && this.onSide(f, n)).map((n) => ({ s: (n.x - f.x) * f.ux + (n.z - f.z) * f.uz, half: STREETS.half as number, verge: S.verge as number }));
     // (The main roads that cross at its two ends.)
     const at = (end: 0 | 1): (typeof cuts)[number] => {
       const across = ([[3, 2], [2, 3], [0, 1], [1, 0]] as const)[f.side]![end];
@@ -201,13 +208,13 @@ export class Siting {
   protected streetFronts(room: TileRoom): Front[] {
     const wide = this.t.downtown?.in(room.i, room.j) ? this.t.downtown.at : null;
     return room.graph.edges.flatMap((e) => {
-      const back = (wide?.(pathAt(e.path, e.len / 2)) ? ROAD_CLASSES.main.half : STREETS.half) + S.verge;
+      const back = (e.cls ? ROAD_CLASSES[e.cls].half : wide?.(pathAt(e.path, e.len / 2)) ? ROAD_CLASSES.main.half : STREETS.half) + S.verge;
       return e.path.filter((q) => !q.k && q.l > 60).flatMap((q) =>
         [1, -1].map((side): Front => {
           // (Seen from the street, the land is on its right or its left; the front runs from the buildings' left to their right.)
           const [ux, uz] = [side * Math.cos(q.h), side * Math.sin(q.h)];
           const s0 = side > 0 ? 0 : q.l;
-          return { room, x: q.x + s0 * Math.cos(q.h) - back * uz, z: q.z + s0 * Math.sin(q.h) + back * ux, ux, uz, len: q.l, side: -1, verge: S.verge };
+          return { room, x: q.x + s0 * Math.cos(q.h) - back * uz, z: q.z + s0 * Math.sin(q.h) + back * ux, ux, uz, len: q.l, side: -1, verge: S.verge, ...(e.cls && { cls: e.cls }) };
         }),
       );
     });

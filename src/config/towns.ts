@@ -355,13 +355,15 @@ export const DOWNTOWN = {
   taken: [0.6, 0.6],
 } as const;
 
-/** Land for shops along a medium city's main roads (Spec 24, Slice F). Lengths in m; estimates (look) unless a source is named. */
-export const CITY_SHOPS = {
+/** Land for shops, apartments and mobile homes in a medium city (Spec 24, Slice F). Lengths in m; estimates (look) unless a source is named. */
+export const CITY_LAND = {
   /** From a main road's strip: how deep the land of large stores is, and that of rows of shops, small shops and offices. */
   deep: 151,
   shallow: 82,
   /** Offices: floor (m²), stories, how deep, the lawn before them. */
-  office: { floor: [1000, 2600], stories: [2, 3], depth: [18, 25], lawn: [7, 13], least: 24, most: 42 },
+  office: { floor: [1000, 2600], stories: [2, 3], depth: [18, 25], lawn: [7, 13], gap: [3.5, 8], least: 24, most: 42 },
+  /** Apartments on an old lot, their cars behind them: the same (half an old block is 42 m deep). */
+  walkUp: { floor: [620, 1600], stories: [2, 3], depth: [12.5, 14], lawn: [3.2, 4.6], gap: [3.5, 4.2], least: 22, most: 42 },
   /** A small shop or office on an old lot of its own, its cars beside it: how deep such a lot may be (half an old block), the lawn before it; and of each kind how
    *  wide and deep, its stories, and how many of them there are. */
   lone: {
@@ -376,7 +378,26 @@ export const CITY_SHOPS = {
       { type: "stripMall", width: [14, 20], depth: [11, 14.5], stories: 1, share: 0.24 },
       { type: "lowRise", width: [14, 18], depth: [14, 17], stories: 2, share: 0.26 },
     ],
+    /** The same with apartments: four to a building, and more. */
+    flats: [
+      { type: "apartments", width: [15, 19], depth: [12, 13.5], stories: 2, share: 0.5 },
+      { type: "apartments", width: [24, 34], depth: [12.5, 14], stories: 2, share: 0.35 },
+      { type: "apartments", width: [24, 30], depth: [12.5, 14], stories: 3, share: 0.15 },
+    ],
   },
+  /** Apartments on old blocks: how often the next lot along a street has some, houses between; how many of them are small buildings, and courts whose rows are so long; as deep as
+   *  a block is, less a yard. (Fitted to the homes a km² the plan counts on.) */
+  oldFlats: { share: 0.7, small: 0.36, court: 0.15, long: [38, 45], deep: 80 },
+  /** Newer courts along a main road: how wide one with a drive right round it is, at least and at most, and how deep. */
+  courts: { ring: [146, 188], least: 134, ringDeep: [128, 172] },
+  /** Works: how far from the middle of the busier road beside them their own street runs (room for a shed with its court on that road and one on the street), or how far off the middle of
+   *  their land where there is no such road; how far before its end the street does, clear of a highway's land by so much, and the shortest worth having; how deep a lot may be, how
+   *  many of the lots still are empty, and what comes on the others: large sheds along the road and along the street, trucks' yards; the rest are small works. */
+  works: { behind: [272, 292], off: 14, end: 34, clear: 24, least: 110, deep: 150, empty: 0.16, sheds: [0.6, 0.38], trucks: 0.17 },
+  /** A trucks' yard: a small building by the road, behind it two rows of trailers so long with a lane between them wide enough to back out into. */
+  truckYard: { width: [14, 22], depth: [12, 18], lawn: [4, 11], rows: [44, 88], lane: 23 },
+  /** Mobile home parks: how deep. */
+  park: { deep: [205, 260] },
   /** A row of shops behind its own field of rows that lead to the doors: double rows, how deep the shops are, and the lane behind them. */
   plaza: { modules: [3, 5], depth: [15, 21], lane: 6.1 },
 } as const;

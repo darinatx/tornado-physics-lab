@@ -1,6 +1,6 @@
 /** Warehouses and works with their lots and truck courts (Spec 24, Slice D). X along the road, Z back from it. */
 import { BLOCK_TYPES } from "../../config/blockTypes";
-import { LOTS } from "../../config/towns";
+import { CITY_LAND, LOTS } from "../../config/towns";
 import type { Draws } from "./draws";
 import { AISLE, DEEP, Draft, FACE, STALL } from "./siteDraft";
 import type { Place, Site } from "./siteDraft";
@@ -114,6 +114,35 @@ export function yardSite(r: Draws, p: Place): Site {
   s.fill("concrete", x1, L.lawn, x1 + DEEP, L.lawn + cars);
   s.rows(false, L.lawn, L.lawn + cars, x1 + DEEP / 2, 1, L.taken.yards);
   s.way((x0 + x1) / 2 + r.in(-4, 4), L.court.wayHalf);
+  s.green();
+  return s.at("yard", p, r.is(0.5), 0, needs);
+}
+
+/** A trucks' yard (Spec 24, Slice F): a small building by the road; past it a drive to rows of trailers on both sides of a lane, the cars first on one of them, with room to turn
+ *  at its end. */
+export function truckYard(r: Draws, p: Place): Site {
+  const Y = CITY_LAND.truckYard;
+  const { court } = L;
+  const [width, depth, lawn, long] = [r.in(...Y.width), r.in(...Y.depth), r.in(...Y.lawn), r.in(...Y.rows)];
+  const w = 2 * L.side + 2 * court.trailerLong + Y.lane;
+  const [x0, x1] = [-w / 2 + L.side, w / 2 - L.side];
+  // The drive goes straight on into the lane; the building stands beside it.
+  const wide = Math.min(width, -court.wayHalf - 2 - x0);
+  const needs = needsOf(wide * depth);
+  // (Rows of whole trailers; the cars take the place of so many.)
+  const whole = (v: number) => Math.ceil(v / court.trailer) * court.trailer;
+  const cars = whole(needs * STALL + 2 * L.island);
+  const yard = lawn + depth;
+  const last = yard + whole(long);
+  const end = last + court.turn + 3;
+  const s = new Draft(r, w, end + L.side, 12);
+  s.stand("metalBuilding", p.id, x0 + wide / 2, lawn + depth / 2, FACE.back, { width: wide, depth });
+  s.fill("concrete", -court.wayHalf, L.lawn, court.wayHalf, yard);
+  s.fill("concrete", x0, yard, x1, end);
+  s.rows(false, yard, yard + cars, x1 - DEEP / 2, 1, L.taken.yards, { reach: [yard - L.islandPast, yard + cars] });
+  s.trailers(false, yard, last, x0, 1);
+  s.trailers(false, yard + cars, last, x1, -1);
+  s.way(0, court.wayHalf);
   s.green();
   return s.at("yard", p, r.is(0.5), 0, needs);
 }

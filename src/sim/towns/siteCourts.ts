@@ -153,7 +153,9 @@ export function ringSite(r: Draws, p: Place, w: number, d: number): Site {
   const fit = Math.min(1, floor / 2 / (lengthOf(slots) * deep));
   const homes = build(s, r, p.id, slots, deep);
   // What stands across the path: buildings inside, or the clubhouse and its pool.
-  const across: [number, number][] = inside.filter((q) => Math.abs(q.x - m) < (q.width * fit) / 2 + H).map((q) => [q.z - deep / 2, q.z + deep / 2]);
+  // (The path ends at the walk along the fronts, that of a second row at theirs; none leads to a back wall.)
+  const [front, rear] = [inner[0], inner[1]];
+  const across: [number, number][] = inside.some((q) => Math.abs(q.x - m) < (q.width * fit) / 2 + H) ? [[front![0]!.z - deep / 2 - step, rear ? rear[0]!.z + deep / 2 + step : Infinity]] : [];
   for (const l of inner) {
     if (!l.length || !cut) continue;
     // A walk along these fronts to the path.
@@ -185,7 +187,8 @@ export function ringSite(r: Draws, p: Place, w: number, d: number): Site {
     if (!across.length) s.walk(m - H, b, m + H, d - b);
     else {
       s.walk(m - H, b, m + H, Math.min(...across.map((q) => q[0])));
-      s.walk(m - H, Math.max(...across.map((q) => q[1])), m + H, d - b);
+      const last = Math.max(...across.map((q) => (q[1] < Infinity ? q[1] : 0)));
+      if (last) s.walk(m - H, last, m + H, d - b);
     }
   }
   s.green();

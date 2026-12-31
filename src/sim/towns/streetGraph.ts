@@ -2,6 +2,7 @@
  * A tile's streets as a graph (Spec 24, Slice B): each is cut where another meets it, and both share that point. So an end lies on another
  * street, in a turning circle or on a main road, and nothing else can come of it.
  */
+import type { RoadClassId } from "../../config/roads";
 import { TOWN_STREETS as T } from "../../config/towns";
 import { biarc, boxesMeet, crossPaths, cutPath, joinPaths, nearestOnPath, pathAt, pathBox, pathEnd, pathLength, pathStart, reversePath, turnOf } from "../../core/terrain/paths";
 import type { Box, Path } from "../../core/terrain/paths";
@@ -26,6 +27,8 @@ export interface Edge {
   street: number;
   /** 1: along the edge of the land for homes; 2: only for where there is no other way (land.ts). */
   kind: 0 | 1 | 2;
+  /** What road it is, where it isn't a neighborhood's street. */
+  cls?: RoadClassId;
 }
 /** A street as a pattern lays it; `circle`: it may end in a turning circle there. */
 export interface Laid {
@@ -36,6 +39,15 @@ export interface Laid {
   over?: boolean;
   /** Whether it was cut off at its start, at its end. */
   cut?: [boolean, boolean];
+}
+
+/** A whole street: its path, where others meet it (m along), its two ends, and what road it is where it isn't a neighborhood's. */
+export interface Street {
+  path: Path;
+  len: number;
+  meets: number[];
+  ends: [Node, Node];
+  cls?: RoadClassId;
 }
 
 export const other = (e: Edge, n: Node): Node => (e.a === n ? e.b : e.a);
@@ -98,6 +110,14 @@ export class StreetGraph {
     a.edges.push(e);
     b.edges.push(e);
     return e;
+  }
+  /** A street by itself that touches no other, from a main road to another or to a turning circle. */
+  apart(path: Path, cls: RoadClassId, onRoad: (p: Point) => boolean): void {
+    const [a, b] = [pathStart(path), pathEnd(path)];
+    const from: Node = { x: a.x, z: a.z, road: true, circle: false, edges: [] };
+    const to: Node = { x: b.x, z: b.z, road: onRoad(b), circle: !onRoad(b), edges: [] };
+    this.nodes.push(from, to);
+    this.link(from, to, path, this.edges.reduce((v, e) => Math.max(v, e.street), -1) + 1).cls = cls;
   }
   remove(e: Edge): void {
     this.edges.splice(this.edges.indexOf(e), 1);
@@ -550,7 +570,7 @@ export class StreetGraph {
   }
 
   /** Whole streets: edges that run straight on into each other, as one path each, with where others meet it (m along). */
-  streets(): { path: Path; len: number; meets: number[]; ends: [Node, Node] }[] {
+  streets(): Street[] {
     const done = new Set<Edge>();
     const onward = (e: Edge, n: Node): Edge | null => {
       if (n.edges.length < 2) return null;
@@ -564,7 +584,7 @@ export class StreetGraph {
       }
       return best;
     };
-    const out: { path: Path; len: number; meets: number[]; ends: [Node, Node] }[] = [];
+    const out: Street[] = [];
     for (const first of this.edges) {
       if (done.has(first)) continue;
       done.add(first);
@@ -584,7 +604,7 @@ export class StreetGraph {
       let s = 0;
       for (const r of run.slice(0, -1)) meets.push((s += r.e.len));
       const last = run[run.length - 1]!;
-      out.push({ path, len: pathLength(path), meets, ends: [run[0]!.from, other(last.e, last.from)] });
+      out.push({ path, len: pathLength(path), meets, ends: [run[0]!.from, other(last.e, last.from)], ...(first.cls && { cls: first.cls }) });
     }
     return out;
   }

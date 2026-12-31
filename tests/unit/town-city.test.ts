@@ -1,6 +1,6 @@
 /** Spec 24, Slice F: a medium city's downtown blocks, and shops and offices along its main roads. */
 import { beforeAll, describe, expect, test } from "vitest";
-import { CITY_SHOPS, DOWNTOWN, TILE, USE } from "../../src/config/towns";
+import { CITY_LAND, DOWNTOWN, TILE, USE } from "../../src/config/towns";
 import { isLead } from "../../src/core/blocks/layout";
 import { downtownOf } from "../../src/sim/towns/downtown";
 import { planTown } from "../../src/sim/towns/plan";
@@ -148,7 +148,7 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
         for (const { s, far } of own) {
           shops[far]!++;
           expect(s.blocks.length).toBe(1);
-          expect(s.d).toBeLessThanOrEqual(CITY_SHOPS.lone.deep);
+          expect(s.d).toBeLessThanOrEqual(CITY_LAND.lone.deep);
           expect(sites.some((o) => o !== s && sitesMeet(s, o)), `city ${n} at ${s.x.toFixed(0)}, ${s.z.toFixed(0)}`).toBe(false);
           expect(countOf([...siteFaults(s), ...openEnds(s), ...walkFaults(s), ...carFaults(s, lotVehicles(3, s))]), `city ${n} at ${s.x.toFixed(0)}, ${s.z.toFixed(0)}`).toEqual({});
         }

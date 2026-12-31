@@ -13,6 +13,7 @@ import { plotsOf } from "./plots";
 import { SmallTown, storeLand } from "./smallTown";
 import { homeId } from "./tile";
 import type { TilePlan } from "./tile";
+import { worksStreets } from "./worksStreets";
 
 export function townTiles(p: TownPlan): TilePlan {
   const { n, q, c, x0, z0, access } = p;
@@ -64,6 +65,8 @@ export function townTiles(p: TownPlan): TilePlan {
         if (small && (p.use[k] === USE.main || (p.use[k] === USE.shops && !stores.has(k)))) return L.gap[0];
         // (Nor are all of a medium city's old blocks shops.)
         if (down && (p.use[k] === USE.main || p.use[k] === USE.downtown)) return down.at(x, z) ? null : L.gap[0];
+        // (Between its old blocks' apartments the houses still stand.)
+        if (down && p.use[k] === USE.flats && p.age[k] === 0) return L.gap[0];
         return p.use[k] === USE.homes ? L.gap[p.age[k]!]! : p.use[k] === USE.roomy ? (c < 300 ? L.gapRoomySmall : L.gapRoomy) : null;
       },
       clear: (x, z) => access.cleared.at(x, z),
@@ -79,6 +82,7 @@ export function townTiles(p: TownPlan): TilePlan {
     tiles.downtown = { in: (i, j) => (i === I || i === I - 1) && (j === J || j === J - 1), at: (q) => [-1, 1].some((a) => [-1, 1].some((b) => down.at(q.x + a, q.z + b))) };
     const city = new CityTown(p, tiles);
     tiles.sitesOf = (i, j) => city.of(i, j);
+    tiles.worksOf = (i, j) => worksStreets(p, tiles, i, j);
   }
   const town = small || p.type === "rural" ? new SmallTown(p, tiles) : null;
   // (The country round the larger towns comes with them.)

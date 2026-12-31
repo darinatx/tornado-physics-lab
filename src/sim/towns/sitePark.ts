@@ -12,8 +12,8 @@ const H = 0.7;
 /** From a lane's edge to the far end of the longest home and a step behind it. */
 const ROW = P.setback + P.long + P.behind;
 
-/** `clear`: how far the lanes keep from its front line, its left and its right edge (m), for the main roads there. */
-export function parkSite(r: Draws, p: Place, w: number, d: number, clear: readonly [number, number, number] = [31, 0, 0]): Site {
+/** `clear`: how far the lanes keep from its front line, its left and its right edge (m), for the main roads there. `deep`: no deeper than this. */
+export function parkSite(r: Draws, p: Place, w: number, d: number, clear: readonly [number, number, number] = [31, 0, 0], deep: number = P.deep): Site {
   const [z0, z1] = [Math.max(clear[0], L.side + ROW), 0];
   // As many lanes back from the road as fit, homes on both sides of each; where there is no room for the last homes, only its lane.
   const both = 2 * ROW + P.lane;
@@ -30,7 +30,7 @@ export function parkSite(r: Draws, p: Place, w: number, d: number, clear: readon
   /** The near edge of each lane. */
   const at = Array.from({ length: lanes }, (_, k) => from + (cut && on ? 0 : ROW) + k * both);
   const [left, right] = [at[0]!, at[lanes - 1]! + P.lane];
-  const homes = Math.floor((Math.min(d, P.deep) - z0 - 2 * P.lane - L.side - 2) / P.space);
+  const homes = Math.floor((Math.min(d, deep) - z0 - 2 * P.lane - L.side - 2) / P.space);
   const back = z0 + P.lane + 2 + homes * P.space;
   const s = new Draft(r, w, back + P.lane + L.side + z1, 12);
   s.fill("asphalt", left, z0, right, z0 + P.lane);

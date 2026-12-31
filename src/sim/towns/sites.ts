@@ -3,7 +3,7 @@
  * stalls that needs, then the land. There are several layouts of each kind, and each site draws its own sizes, sides and islands, so that no two are alike.
  */
 import { BLOCK_TYPES } from "../../config/blockTypes";
-import { CITY_SHOPS } from "../../config/towns";
+import { CITY_LAND } from "../../config/towns";
 import { storyOf } from "../../core/blocks/round";
 import { blockToWorld } from "../../core/blocks/layout";
 import type { BlockSpec } from "../../core/blocks/types";
@@ -11,13 +11,13 @@ import type { Draws } from "./draws";
 import { churchSite, fireSite, hallSite, schoolSite } from "./siteCivic";
 import { openCourt, ringSite, rowCourt } from "./siteCourts";
 import type { Place, Site } from "./siteDraft";
-import { loneSite, officeSite, plazaSite } from "./siteOffices";
+import { loneSite, officeSite, plazaSite, smallFlats, walkUpSite } from "./siteOffices";
 import { parkSite } from "./sitePark";
-import { rearShed, sideShed, yardSite } from "./siteSheds";
+import { rearShed, sideShed, truckYard, yardSite } from "./siteSheds";
 import { cornerShop, mainStreetSite, shopsSite, storeSite } from "./siteStores";
 
 export type { LotPad, Place, Site, SiteKind } from "./siteDraft";
-export { churchSite, cornerShop, fireSite, hallSite, loneSite, mainStreetSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, schoolSite, shopsSite, sideShed, storeSite, yardSite };
+export { churchSite, cornerShop, fireSite, hallSite, loneSite, mainStreetSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, schoolSite, shopsSite, sideShed, smallFlats, storeSite, truckYard, walkUpSite, yardSite };
 
 /** One of each layout there is, with sizes of its own. */
 export const LAYOUTS: Readonly<Record<string, (r: Draws, p: Place) => Site>> = {
@@ -31,6 +31,7 @@ export const LAYOUTS: Readonly<Record<string, (r: Draws, p: Place) => Site>> = {
   "shed, docks beside": (r, p) => sideShed(r, p, r.in(60, 110), r.in(42, 68)),
   "shed, docks behind": (r, p) => rearShed(r, p, r.in(66, 110), r.in(42, 60)),
   "small works": (r, p) => yardSite(r, p),
+  "trucks' yard": (r, p) => truckYard(r, p),
   church: (r, p) => churchSite(r, p),
   school: (r, p) => schoolSite(r, p),
   "fire station": (r, p) => fireSite(r, p),
@@ -39,7 +40,9 @@ export const LAYOUTS: Readonly<Record<string, (r: Draws, p: Place) => Site>> = {
   "mobile home park": (r, p) => parkSite(r, p, r.in(150, 188), r.in(140, 180)),
   office: (r, p) => officeSite(r, p),
   "small shop or office on its own": (r, p) => loneSite(r, p),
-  "row of shops, field before it": (r, p) => plazaSite(r, p, r.int(...CITY_SHOPS.plaza.modules)),
+  "apartments, cars behind": (r, p) => walkUpSite(r, p),
+  "apartments, cars beside": (r, p) => smallFlats(r, p),
+  "row of shops, field before it": (r, p) => plazaSite(r, p, r.int(...CITY_LAND.plaza.modules)),
 };
 
 /** Its corners, `margin` m farther out on all sides. */

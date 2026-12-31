@@ -3,19 +3,22 @@
  * the tile's own number alone: a city has hundreds, and only those the storm or the camera comes near are laid out.
  */
 import { ROAD_CLASSES } from "../../config/roads";
-import { CITY_SHOPS as C, DOWNTOWN as D, SMALL_TOWN as S, TILE, TOWN_STREETS as T, USE } from "../../config/towns";
+import { CITY_LAND as C, DOWNTOWN as D, LOTS, SMALL_TOWN as S, TILE, TOWN_ROADS, TOWN_STREETS as T, USE } from "../../config/towns";
 import { downtownOf } from "./downtown";
 import type { OldBlock } from "./downtown";
 import { draws, FOR, mix } from "./draws";
 import type { Draws } from "./draws";
 import type { TownPlan } from "./plan";
 import { downtownBlock } from "./siteDowntown";
-import { cornerShop, loneSite, officeSite, plazaSite, shopsSite, storeSite } from "./sites";
+import { cornerShop, loneSite, officeSite, openCourt, parkSite, plazaSite, rearShed, ringSite, rowCourt, shopsSite, sideShed, smallFlats, storeSite, truckYard, walkUpSite, yardSite } from "./sites";
 import type { Site } from "./sites";
 import { along as spot, Siting, PAPER, trimmed } from "./siting";
-import type { Front, Maker, TileRoom } from "./siting";
+import type { Depths, Front, Maker, TileRoom } from "./siting";
 import { skylineOf } from "./skyline";
 import type { TilePlan } from "./tile";
+
+/** Land whose buildings are placed here. */
+const BUILT = new Set<number>([USE.shops, USE.flats, USE.mobile, USE.industry]);
 
 export class CityTown extends Siting {
   private readonly made = new Map<number, Site[]>();
@@ -28,7 +31,7 @@ export class CityTown extends Siting {
   constructor(p: TownPlan, t: TilePlan) {
     super(p, t);
     this.N = p.n / p.q;
-    for (const k of p.cells) if (p.use[k] === USE.shops) this.has.add(this.tileOf(k));
+    for (const k of p.cells) if (BUILT.has(p.use[k]!)) this.has.add(this.tileOf(k));
     const down = downtownOf(p)!;
     const [nu, nv] = [Math.round(TILE / down.bw), Math.round(TILE / down.bd)];
     const [I, J] = [Math.round((down.mid.x - p.x0) / TILE), Math.round((down.mid.z - p.z0) / TILE)];
@@ -57,12 +60,21 @@ export class CityTown extends Siting {
     const { p } = this;
     const room = this.bare(i, j);
     this.blocks(room, this.old.get(j * this.N + i) ?? []);
-    for (let k = 0; k < p.q * p.q; k++) {
-      const cell = (j * p.q + Math.floor(k / p.q)) * p.n + i * p.q + (k % p.q);
-      if (p.use[cell] === USE.shops) this.shops(room, cell);
+    for (const cell of this.cells(room)) {
+      const use = p.use[cell];
+      if (use === USE.shops) this.shops(room, cell);
+      else if (use === USE.flats && p.age[cell]) this.courts(room, cell);
+      else if (use === USE.mobile) this.park(room, cell);
+      else if (use === USE.industry) this.works(room, cell);
     }
+    this.walkUps(room);
     this.belt(room);
     return room.sites;
+  }
+  /** Its pieces of land. */
+  private cells({ i, j }: Pick<TileRoom, "i" | "j">): number[] {
+    const { q, n } = this.p;
+    return Array.from({ length: q * q }, (_, k) => (j * q + Math.floor(k / q)) * n + i * q + (k % q));
   }
 
   /** Downtown's blocks on a tile, and the old ones round it. */
@@ -100,44 +112,66 @@ export class CityTown extends Siting {
       room.sites.push(this.numbered(room, mix(p.number, FOR.sites, 20, key, u, v), make, turned ? { x: x0, z: (z0 + z1) / 2, yaw: Math.PI / 2 } : { x: (x0 + x1) / 2, z: z0, yaw: 0 }));
     }
   }
+  /** The faces of a tile's old blocks: those on its main roads, from corner to corner, and both sides of its long streets. */
+  private faces(room: TileRoom): { f: Front; a: number; b: number }[] {
+    const long = downtownOf(this.p)!.bw > downtownOf(this.p)!.bd;
+    return [
+      ...[0, 1, 2, 3].flatMap((side) => {
+        const f = this.front(room, side);
+        return f ? this.blocksOf(f).map((o) => ({ f, a: o.a + o.verges[0], b: o.b - o.verges[1] })) : [];
+      }),
+      ...this.streetFronts(room).filter((f) => !f.cls && Math.abs(f.ux) > 0.5 === long).map((f) => ({ f, a: 0, b: f.len })),
+    ];
+  }
   /** Between downtown and the neighborhoods: along every street's long blocks and the main roads small shops and offices on lots of their own, houses between them. */
   private belt(room: TileRoom): void {
     const { p } = this;
     const down = downtownOf(p)!;
     if (!this.t.downtown!.in(room.i, room.j)) return;
-    const long = down.bw > down.bd;
     const ok = (k: number) => p.use[k] === USE.homes || p.use[k] === USE.roomy || p.use[k] === USE.downtown || p.use[k] === USE.main;
-    const faces = [
-      ...[0, 1, 2, 3].flatMap((side) => {
-        const f = this.front(room, side);
-        return f ? this.blocksOf(f).map((o) => ({ f, a: o.a + o.verges[0], b: o.b - o.verges[1] })) : [];
-      }),
-      ...this.streetFronts(room).filter((f) => Math.abs(f.ux) > 0.5 === long).map((f) => ({ f, a: 0, b: f.len })),
-    ];
-    const B = D.belt;
-    const key = room.j * this.N + room.i;
-    faces.forEach(({ f, a, b }, k) => {
-      const q = spot(f, (a + b) / 2, 20);
+    this.faces(room).forEach((o, k) => {
+      const q = spot(o.f, (o.a + o.b) / 2, 20);
       const far = down.belt(q.x, q.z);
-      if (!far) return;
-      const r = draws(p.number, FOR.sites, 23, key, k);
-      const d = trimmed(this.depths(f, a, b, C.lone.deep, ok));
-      const make: Maker = (o, on) => loneSite(o, on);
-      const list: { seed: number; at: number; w: number; d: number }[] = [];
-      let at = d.a;
-      while (at + S.least / 2 < d.b) {
-        const seed = mix(p.number, FOR.sites, 24, key, k, list.length, Math.round(at * 10));
-        const { w, d: deep } = make(draws(seed), PAPER);
-        if (r.is(B.share[far - 1]!) && at + w <= d.b && deep <= d.least(at, at + w)) {
-          list.push({ seed, at, w, d: deep });
-          at += w + B.apart;
-        } else at += r.int(B.houses[0], B.houses[1]) * B.house + B.more;
-      }
-      // (What is left over at the end, too little for a house, goes before the last of them: it stands on the corner.)
-      const last = list[list.length - 1];
-      if (last && d.b - last.at - last.w < B.house + B.more && last.d <= d.least(d.b - last.w, d.b)) last.at = d.b - last.w;
-      for (const o of list) this.add(f, this.place(f, o.at + o.w / 2, 0, o.seed, make));
+      if (far) this.among(o, [23, 24], k, D.belt.share[far - 1]!, C.lone.deep, ok, (r, on) => loneSite(r, on));
     });
+  }
+  /** Apartments near a city's middle: on the old blocks set aside for them one building after another, each on a lot of its own, with the houses that are still there between them. */
+  private walkUps(room: TileRoom): void {
+    const { p } = this;
+    if (this.t.ageAt(room.i, room.j) !== 0) return;
+    const ok = (k: number) => p.use[k] === USE.flats;
+    if (!this.cells(room).some(ok)) return;
+    const F = C.oldFlats;
+    const make: Maker = (r, on) => {
+      const v = r();
+      return v < F.small ? smallFlats(r, on) : v < F.small + F.court ? (r.is(0.5) ? openCourt(r, on, 1, r.in(...F.long)) : rowCourt(r, on, 1, r.in(...F.long))) : walkUpSite(r, on);
+    };
+    this.faces(room).forEach((o, k) => {
+      const q = spot(o.f, (o.a + o.b) / 2, 20);
+      if (ok(this.cell(q.x, q.z))) this.among(o, [25, 26], k, F.share, F.deep, ok, make);
+    });
+  }
+  /** Sites along the face of a block, houses between them: how often the next lot has one is `share`. `keys`: of their random streams. */
+  private among({ f, a, b }: { f: Front; a: number; b: number }, keys: readonly [number, number], k: number, share: number, most: number, ok: (k: number) => boolean, make: Maker): void {
+    const { p } = this;
+    const B = D.belt;
+    const key = f.room.j * this.N + f.room.i;
+    const r = draws(p.number, FOR.sites, keys[0], key, k);
+    const d = trimmed(this.depths(f, a, b, most, ok));
+    const list: { seed: number; at: number; w: number; d: number }[] = [];
+    let at = d.a;
+    while (at + S.least / 2 < d.b) {
+      const seed = mix(p.number, FOR.sites, keys[1], key, k, list.length, Math.round(at * 10));
+      const { w, d: deep } = make(draws(seed), PAPER);
+      if (r.is(share) && at + w <= d.b && deep <= d.least(at, at + w)) {
+        list.push({ seed, at, w, d: deep });
+        at += w + B.apart;
+      } else at += r.int(B.houses[0], B.houses[1]) * B.house + B.more;
+    }
+    // (What is left over at the end, too little for a house, goes before the last of them: it stands on the corner.)
+    const last = list[list.length - 1];
+    if (last && d.b - last.at - last.w < B.house + B.more && last.d <= d.least(d.b - last.w, d.b)) last.at = d.b - last.w;
+    for (const o of list) this.add(f, this.place(f, o.at + o.w / 2, 0, o.seed, make));
   }
   /** A site right here, its buildings numbered. */
   private numbered(room: TileRoom, seed: number, make: Maker, at: { x: number; z: number; yaw: number }): Site {
@@ -145,8 +179,8 @@ export class CityTown extends Siting {
     return make(draws(seed), { ...at, id: (room.i + room.j * this.t.nx) * 1000 + 1000 - room.ids });
   }
 
-  /** Shops on a piece of land at the corner of a tile: large stores along the busier of its roads, rows of shops, small ones and offices along the other. */
-  private shops(room: TileRoom, cell: number): void {
+  /** The main roads a piece of land at the corner of a tile lies on, the busier first. */
+  private sides(room: TileRoom, cell: number, r: Draws): Front[] {
     const { p } = this;
     const [a, b] = [(cell % p.n) % p.q, Math.floor(cell / p.n) % p.q];
     const rank = { arterial: 0, highway: 0, collector: 1 } as Record<string, number>;
@@ -156,12 +190,73 @@ export class CityTown extends Siting {
         return f ? [{ f, rank: rank[this.classOf(f)] ?? 2 }] : [];
       })
       .sort((u, v) => u.rank - v.rank);
-    const r = draws(p.number, FOR.sites, 21, cell);
     if (fronts.length > 1 && fronts[0]!.rank === fronts[1]!.rank && r.is(0.5)) fronts.reverse();
-    fronts.forEach(({ f }, k) => {
-      const from = this.start(f, cell);
-      const d = trimmed(this.depths(f, from + S.edge, from + p.c - S.edge, k ? C.shallow : C.deep, (q) => q === cell));
-      this.pack(f, d, mix(p.number, FOR.sites, 22, cell, k), (q, left, had) => (k === 0 && had === 0 ? stores(q, left) : along(q, left)));
+    return fronts.map((o) => o.f);
+  }
+  /** How deep a piece of land is free along one of its roads. */
+  private own(f: Front, cell: number, most: number): Depths {
+    const from = this.start(f, cell);
+    return trimmed(this.depths(f, from + S.edge, from + this.p.c - S.edge, most, (q) => q === cell));
+  }
+
+  /** Shops: large stores along the busier of its roads, rows of shops, small ones and offices along the other. */
+  private shops(room: TileRoom, cell: number): void {
+    const { p } = this;
+    this.sides(room, cell, draws(p.number, FOR.sites, 21, cell)).forEach((f, k) =>
+      this.pack(f, this.own(f, cell, k ? C.shallow : C.deep), mix(p.number, FOR.sites, 22, cell, k), (q, left, had) => (k === 0 && had === 0 ? stores(q, left) : along(q, left))),
+    );
+  }
+  /** Newer apartments: courts along both of its roads, each with its own way out. */
+  private courts(room: TileRoom, cell: number): void {
+    const { p } = this;
+    const { ring, ringDeep, least } = C.courts;
+    this.sides(room, cell, draws(p.number, FOR.sites, 27, cell)).forEach((f, k) => {
+      const d = this.own(f, cell, ringDeep[1] + 1);
+      this.pack(f, d, mix(p.number, FOR.sites, 28, cell, k), (r, left) => {
+        const w = Math.min(left, r.in(...ring));
+        const large: Maker[] = w >= least ? [(q, o) => ringSite(q, o, w, q.in(...ringDeep)), (q, o) => ringSite(q, o, w, ringDeep[0])] : [];
+        const small: Maker[] = [(q, o) => openCourt(q, o, q.int(1, 3), q.in(36, 58)), (q, o) => rowCourt(q, o, q.int(1, 2), q.in(38, 45))];
+        return [...large, ...(r.is(0.5) ? small : small.reverse())];
+      });
+    });
+  }
+  /** Works: large sheds along the busier of its roads and along the street in from the other (worksStreets.ts), small ones and trucks' yards between them, some lots still empty. */
+  private works(room: TileRoom, cell: number): void {
+    const { p } = this;
+    const W = C.works;
+    const kinds = (sheds: number) => (r: Draws): Maker[] => {
+      const large: Maker[] = [(q, o) => sideShed(q, o, q.in(60, 108), q.in(42, 66)), (q, o) => rearShed(q, o, q.in(66, 108), q.in(42, 60))];
+      const [yard, trucks]: [Maker, Maker] = [(q, o) => yardSite(q, o), (q, o) => truckYard(q, o)];
+      if (r.is(0.5)) large.reverse();
+      const v = r();
+      return v < sheds ? [...large, yard] : v < sheds + W.trucks ? [trucks, yard] : [yard];
+    };
+    const roads = this.sides(room, cell, draws(p.number, FOR.sites, 31, cell));
+    const fill = (list: { f: Front; d: Depths; sheds: number }[], first: number) =>
+      list.forEach(({ f, d, sheds }, k) => this.pack(f, d, mix(p.number, FOR.sites, 32, cell, first + k), kinds(sheds), { empty: W.empty }));
+    // (Along its road the lots go in first, then on both sides of the street; along the road the street leaves, what is left.)
+    fill(roads.slice(0, 1).map((f) => ({ f, d: this.own(f, cell, W.deep), sheds: W.sheds[0] })), 0);
+    const street = this.streetFronts(room).flatMap((f) => {
+      if (!f.cls) return [];
+      const [a, b] = [Math.max(0, this.start(f, cell)), Math.min(f.len, this.start(f, cell) + p.c)];
+      return b - a > S.least && this.cell(spot(f, (a + b) / 2, 20).x, spot(f, (a + b) / 2, 20).z) === cell ? [{ f, d: trimmed(this.depths(f, a, b, W.deep, (q) => q === cell)), sheds: W.sheds[1] }] : [];
+    });
+    fill(street, 1);
+    fill(roads.slice(1).map((f) => ({ f, d: this.own(f, cell, W.deep), sheds: 0 })), 3);
+  }
+  /** A mobile home park along the quieter of its roads. */
+  private park(room: TileRoom, cell: number): void {
+    const { p } = this;
+    const f = this.sides(room, cell, draws(p.number, FOR.sites, 29, cell)).pop();
+    if (!f) return;
+    const d = this.own(f, cell, C.park.deep[1]);
+    // (Its lanes keep off the main roads at its sides too.)
+    const back = LOTS.park.clear - TOWN_ROADS.strip[this.classOf(f)] / 2;
+    const ends = [d.a, TILE - d.b].map((v) => Math.max(0, LOTS.park.clear - v));
+    this.pack(f, d, mix(p.number, FOR.sites, 30, cell), (r, left, had) => {
+      if (had) return [];
+      const deep = r.in(...C.park.deep);
+      return [1, 0.92, 0.84, 0.7, 0.5].map((v): Maker => (q, o) => parkSite(q, o, v * left, 0.98 * d.least(d.a, d.b), [back, ends[0]!, ends[1]!], deep));
     });
   }
   /** Where a piece of land begins along a front (m). */

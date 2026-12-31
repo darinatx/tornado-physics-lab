@@ -123,7 +123,7 @@ export function tileMap(w: WholeTown, i: number, j: number): TileMapData {
   return {
     i,
     j,
-    streets: t.streets.map((s) => ({ half: ROAD_CLASSES.local.half, line: lineOf(s.path, 1.5, dx, dz) })),
+    streets: t.streets.map((s) => ({ half: ROAD_CLASSES[s.cls ?? "local"].half, line: lineOf(s.path, 1.5, dx, dz) })),
     homes: boxes([...t.homes.map((h) => h.spec), ...t.sites.flatMap((s) => s.house ?? [])]),
     blocks: boxes(t.sites.flatMap((s) => s.blocks)),
     lots: Float32Array.from(t.sites.flatMap((s) => s.pads.filter((q) => q.kind !== "stalls" && q.kind !== "island" && q.kind !== "pool").flatMap((q) => [q.x - dx, q.z - dz, q.x + q.dx * q.length - dx, q.z + q.dz * q.length - dz, q.half]))),
