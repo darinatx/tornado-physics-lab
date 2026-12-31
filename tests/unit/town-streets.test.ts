@@ -73,10 +73,10 @@ function trespass(s: Pick<Seen, "p" | "tile">): string[] {
     const at0 = (o: { x: number; z: number }) => Math.floor((o.z - p.z0) / p.c) * p.n + Math.floor((o.x - p.x0) / p.c);
     const use = p.use[at0(b)] as Use;
     // (In a small town homes stand behind the shops of its old blocks too.)
-    // (And in a medium city on those of its old blocks that aren't downtown or shops; none ever on one that is, whatever the land round it is for.)
+    // (And in a medium city on those of its old blocks that aren't downtown or shops, also between apartments; none ever on one that is, whatever the land round it is for.)
     const down = downtownOf(p);
     if (down?.at(b.x, b.z)) out.push(`home among downtown's shops ${at(b)}`);
-    if (use !== USE.homes && use !== USE.roomy && !(down && (use === USE.main || use === USE.downtown)) && !(p.type === "small" && (use === USE.main || (use === USE.shops && !storeLand(p).has(at0(b)))))) out.push(`home on land of kind ${use} ${at(b)}`);
+    if (use !== USE.homes && use !== USE.roomy && !(down && (use === USE.main || use === USE.downtown || (use === USE.flats && p.age[at0(b)] === 0))) && !(p.type === "small" && (use === USE.main || (use === USE.shops && !storeLand(p).has(at0(b)))))) out.push(`home on land of kind ${use} ${at(b)}`);
   }
   // (A street along the edge has its trees and poles on both sides, within its own strip and a step beyond.)
   for (const q of [...tile.trees, ...tile.poles, ...tile.cars]) if (clear(q.x, q.z) < -12) out.push(`something ${at(q)}`);

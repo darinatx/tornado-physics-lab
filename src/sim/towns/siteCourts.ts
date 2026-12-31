@@ -216,9 +216,11 @@ export function openCourt(r: Draws, p: Place, aisles: number, long: number): Sit
   const [along, behind] = [end - 4 - F.edge, (l: boolean, q: boolean) => field + (l ? F.walk + deep : 0) + (q ? F.walk + deep : 0)];
   const choices = [[true, true, true], [true, false, true], [true, true, false], [false, false, true]] as const;
   const room = ([l, q, b]: (typeof choices)[number]) => ((l ? along : 0) + (q ? along : 0) + (b ? behind(l, q) : 0)) * deep;
+  // (Behind a single lane alone there is no room for a building.)
+  const some = choices.filter(([l, q]) => l || behind(l, q) >= F.least);
   const need = floorFor(stalls);
-  const good = choices.filter((q) => 3 * room(q) >= need && 2 * room(q) <= 1.35 * need);
-  const [left, right, back] = good.length ? r.of(good) : [...choices].sort((u, v) => Math.abs(2.4 * room(u) - need) - Math.abs(2.4 * room(v) - need))[0]!;
+  const good = some.filter((q) => 3 * room(q) >= need && 2 * room(q) <= 1.35 * need);
+  const [left, right, back] = good.length ? r.of(good) : [...some].sort((u, v) => Math.abs(2.4 * room(u) - need) - Math.abs(2.4 * room(v) - need))[0]!;
   const beside = F.edge + deep + F.walk;
   const [wl, wr] = [left ? beside : L.side, right ? beside : L.side];
   const w = wl + field + wr;

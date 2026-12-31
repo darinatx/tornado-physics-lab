@@ -69,6 +69,8 @@ export class TownNames {
   readonly people: number;
   /** Which town each built-up tile belongs to, and which one it is of that town's. */
   private readonly of = new Map<number, { town: number; no: number }>();
+  /** How many pieces of land for works lie in the tiles before each. */
+  private readonly works = new Map<number, number>();
   /** Names of the main roads' lines, in town and out: those along z first. */
   private readonly lines: [Map<number, string>, Map<number, string>] = [new Map(), new Map()];
   private readonly grids: Grid[];
@@ -88,10 +90,13 @@ export class TownNames {
 
     const old = p.centers.map((): { i: number; j: number }[] => []);
     const count = p.centers.map(() => 0);
+    let works = 0;
     const near = [new Set<number>(), new Set<number>()] as const;
     for (let j = 0; j < t.nx; j++)
       for (let i = 0; i < t.nx; i++) {
         if (!this.built(i, j)) continue;
+        this.works.set(j * t.nx + i, works);
+        works += pieces(p, i, j).filter((k) => p.use[k] === USE.industry).length;
         near[0].add(i).add(i + 1);
         near[1].add(j).add(j + 1);
         const [x, z] = [t.x0 + (i + 0.5) * TILE, t.z0 + (j + 0.5) * TILE];
@@ -102,7 +107,7 @@ export class TownNames {
         });
         this.of.set(j * t.nx + i, { town, no: count[town]!++ });
         // (The old town's first and last built-up pieces, in tiles.)
-        if (t.ageAt(i, j) === 0) for (let k = 0; k < p.q * p.q; k++) if (p.use[(j * p.q + Math.floor(k / p.q)) * p.n + i * p.q + (k % p.q)] !== USE.none) old[town]!.push({ i: i + (k % p.q) / p.q, j: j + Math.floor(k / p.q) / p.q });
+        if (t.ageAt(i, j) === 0) pieces(p, i, j).forEach((cell, k) => p.use[cell] !== USE.none && old[town]!.push({ i: i + (k % p.q) / p.q, j: j + Math.floor(k / p.q) / p.q }));
       }
 
     // The main roads' lines, the nearest to the middle first.
@@ -147,9 +152,7 @@ export class TownNames {
   }
 
   private built(i: number, j: number): boolean {
-    const { n, q, use } = this.p;
-    for (let k = 0; k < q * q; k++) if (use[(j * q + Math.floor(k / q)) * n + i * q + (k % q)] !== USE.none) return true;
-    return false;
+    return pieces(this.p, i, j).some((k) => this.p.use[k] !== USE.none);
   }
   /** An old grid's lines to a tile: of streets along z, or along x. */
   private per(alongZ: boolean): number {
@@ -198,7 +201,10 @@ export class TownNames {
   streets(i: number, j: number): NamedRoad[] {
     const { t, p } = this;
     const own = this.of.get(j * t.nx + i);
-    if (!own || t.ageAt(i, j) === null) return [];
+    if (!own) return [];
+    const { streets } = roomOf(t, i, j);
+    const works = streets.filter((s) => s.cls).map((s, k): NamedRoad => ({ name: this.worksStreet(this.works.get(j * t.nx + i)! + k), path: s.path }));
+    if (t.ageAt(i, j) === null) return works;
     const grid = this.grids[own.town]!;
     const old = t.ageAt(i, j) === 0;
     // This tile's words: a theme, and a stretch of what its first and second words make.
@@ -211,7 +217,7 @@ export class TownNames {
     const again = R.again[Math.floor(block / rows) % R.again.length]!;
     let used = 0;
     const seen = new Map<string, number>();
-    return roomOf(t, i, j).streets.map((s): NamedRoad => {
+    const homes = streets.filter((s) => !s.cls).map((s): NamedRoad => {
       if (old) {
         const name = this.line(grid, s.path, s.len);
         const at = name ? (Math.abs(Math.cos(s.path[0]!.h)) > 0.5 ? s.path[0]!.z : s.path[0]!.x) : 0;
@@ -221,6 +227,15 @@ export class TownNames {
       const word = pool[(block % rows) * R.perTile + (used++ % R.perTile)]!;
       return { name: `${again ? `${again} ` : ""}${word} ${suffixOf(s, t.ageAt(i, j)!)}`, path: s.path };
     });
+    return [...homes, ...works];
+  }
+  /** The city's `n`th street into land for works. */
+  private worksStreet(n: number): string {
+    const { p } = this;
+    const words = shuffled(R.works, draws(p.number, FOR.names, TYPE_NO[p.type], 8));
+    const round = Math.floor(n / words.length);
+    const again = R.again[Math.floor(round / R.worksEnd.length) % R.again.length]!;
+    return [again, words[n % words.length], R.worksEnd[(round + (n % words.length)) % R.worksEnd.length]].filter(Boolean).join(" ");
   }
 
   /** The name of an old grid's street by the line it lies on; null: it lies on none. */
@@ -240,6 +255,8 @@ export class TownNames {
   }
 }
 
+/** A tile's pieces of land. */
+const pieces = (p: TownPlan, i: number, j: number): number[] => Array.from({ length: p.q * p.q }, (_, k) => (j * p.q + Math.floor(k / p.q)) * p.n + i * p.q + (k % p.q));
 /** What a newer street is called for its shape. */
 function suffixOf(s: { path: Path; len: number; ends: readonly { circle: boolean; x: number; z: number }[] }, age: number): string {
   const [a, b] = [s.ends[0]!, s.ends[1]!];

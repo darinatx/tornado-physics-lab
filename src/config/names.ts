@@ -61,6 +61,9 @@ export const ROAD_NAMES = {
   again: ["", "North", "South", "East", "West", "Upper", "Lower", "Old"],
   /** A street that ends in a circle is a Court, one that comes back a Circle; a shorter one than this (m) a Lane, a longer one a Drive (a straight one of the 1950s and 60s a Street). */
   lane: 230,
+  /** Streets into land for works (Spec 24, Slice F): each word once in a city, with each of these ends in turn, before the words of `again` go before them. */
+  works: ["Industrial", "Commerce", "Enterprise", "Progress", "Foundry", "Machinist", "Warehouse", "Freight", "Assembly", "Supply", "Factory", "Trade", "Anvil", "Lathe", "Pallet", "Boxcar", "Forge", "Tradesman", "Conveyor", "Gantry"],
+  worksEnd: ["Drive", "Parkway", "Way", "Court"],
   /** Numbers that real Interstates and US highways have or had (FHWA's and AASHTO's route logs, from memory and on the wide side): none is given to a made-up one. */
   interstates: [140, 155, 164, 165, 169, 170, 171, 172, 173, 174, 175, 176, 178, 179, 180, 181, 182, 184, 185, 189, 190, 191, 193, 194, 195, 196, 197, 199, 240, 241, 244, 246, 255, 264, 265, 266, 269, 270, 271, 272, 274, 275, 276, 277, 278, 279, 280, 281,
     283, 284, 285, 287, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298],

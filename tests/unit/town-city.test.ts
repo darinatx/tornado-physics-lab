@@ -45,7 +45,11 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
       const [core, round] = [all.filter((o) => o.own.core), all.filter((o) => !o.own.core)];
       return { n: k + 1, p, t, blocks: core.map((o) => o.site), out: core.map((o) => o.own.out), round: round.map((o) => o.site), roundOut: round.map((o) => o.own.out) };
     });
-    shops = cities.slice(0, 4).flatMap(({ n, p, t }) => tilesWith(p, USE.shops).slice(0, 6).flatMap(([i, j]) => t.sitesOf!(i, j).filter((s) => s.kind !== "downtown" && !downtownOf(p)!.belt(s.x + 15 * Math.sin(s.yaw), s.z + 15 * Math.cos(s.yaw))).map((site) => ({ n, i, j, site }))));
+    shops = cities.slice(0, 4).flatMap(({ n, p, t }) =>
+      tilesWith(p, USE.shops).slice(0, 6).flatMap(([i, j]) =>
+        t.sitesOf!(i, j).filter((s) => { const q = { x: s.x + 15 * Math.sin(s.yaw), z: s.z + 15 * Math.cos(s.yaw) }; return s.kind !== "downtown" && !downtownOf(p)!.belt(q.x, q.z) && p.use[Math.floor((q.z - p.z0) / p.c) * p.n + Math.floor((q.x - p.x0) / p.c)] === USE.shops; }).map((site) => ({ n, i, j, site })),
+      ),
+    );
   }, 60000);
 
   test("TOWN-37: every high-rise of the plan stands where the map shows it, as wide, deep and tall; nothing else has 7 stories, and next to it stand buildings of 1 to 6", () => {

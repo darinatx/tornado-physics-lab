@@ -1,12 +1,13 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.55) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.56) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
 and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60;
 and slice D2's part, that is *Where town meets country*, TOWN-59 as it now reads and TOWN-61 to 65;
 and slice F's first part, the map: *The town's number, and the storm's path* whole, *Slice F: the map*, TOWN-12 for medium cities, TOWN-27, TOWN-36, and of TOWN-37 the downtown's place, its counts and heights and what the map shows of it;
-and slice F's second part: *Slice F: downtown blocks and shops along main roads*, TOWN-37 whole, and TOWN-02, 34, 43 to 45, 53 to 55 and 57 for the sites it adds.
+and slice F's second part: *Slice F: downtown blocks and shops along main roads*, TOWN-37 whole, and TOWN-02, 34, 43 to 45, 53 to 55 and 57 for the sites it adds;
+and slice F's third part: *Slice F: apartments, works and mobile home parks*, TOWN-14 for a medium city, and TOWN-06, 35, 39 and 43 to 45 for the land it fills.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -479,6 +480,23 @@ counts and names its old streets from its own center, so two suburbs can both ha
 - **Shops since 1950 along a main road:** a piece of land for shops is 402 m square and lies at a corner of its tile. Along the busier of its roads goes a strip 151 m deep, room for large stores with their trucks' court, along the other one 82 m deep: rows of shops, small shops on their own, and offices. What lies behind them belongs to the neighborhood *(with the whole city, later in this slice)*. A large store comes first, then what still fits, a mixture drawn anew for each piece.
 - **Offices:** a low-rise of 1,000 to 2,600 m² with 2 or 3 stories behind a lawn, its cars behind it, by a drive past one side with a walk beside it.
 
+### Slice F: apartments, works and mobile home parks
+
+*Approved, slice F.* What fills the rest of a medium city's land with a purpose, by the layouts of slice D and four new ones. Everything here has a way out of its own onto a main road or an old block's street, never through a newer neighborhood.
+
+- **Apartments on old blocks** (pieces set aside for them near the middle): one building after another along the long sides of the blocks and along the main roads, each on a lot of its own, with the houses that are still there between them. 70% *(estimate)* of the lots drawn along a street are theirs. What stands there:
+  - half of them a *walk-up*: 620 to 1,600 m² of floor in 2 or 3 stories, long side to the street behind 3 to 5 m of lawn, 22 to 42 m wide, its cars behind it by a drive past one side;
+  - a third a *small one* of a few homes with its cars beside it;
+  - the rest two or three buildings round a lot, as in small towns.
+  With the houses that makes 1,950 homes a km² where the plan counts 2,200 *(measured)*.
+- **Newer apartments** stand in courts along both main roads of their piece, a large one with a drive right round it (146 to 188 m wide, 128 to 172 deep) where there is room, else smaller ones. In a deep court a second row of buildings stands on the lawn inside; the path across ends at the walk along the inner fronts, not at a back wall.
+- **Mobile home parks** lie along the quieter road of their piece, 205 to 260 m deep, their lanes 40 m from every main road (TOWN-39).
+- **Works** have a street of their own, for a piece of land 402 m square is far deeper than a lot. It leaves the quieter of the two main roads, 272 to 292 m from the middle of the busier one: room there for a shed with its trucks' court, and for one more along the street. It runs straight to a turning circle; where the next piece is for works too it goes through to the next main road. It is across from another street or 60 m from it, keeps off highways' land, is as wide as a collector, 
+  has the wide corners of main roads for trucks, and no trees, houses or parked cars.
+  Along the busier road three lots in five *(estimate)* have a large shed, along the street two in five; one in six *(estimate)* has a trucks' yard, one in six is still empty, and the rest have small works. Buildings cover 13% of the land *(measured, cities 1 and 4; around Wichita light industry covers 15 to 24% of its lots, Published data, and here the empty lots and the street count too)*.
+  A *trucks' yard* has a small building by the road; past it a drive leads to rows of trailers on both sides of a lane 23 m wide, with room to turn at its end.
+- **Their streets' names** are of their own kind: Foundry Drive, Commerce Parkway. Each once in a city.
+
 ## Interface
 
 Proposal; the names may change in slice A.
@@ -646,7 +664,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-63** *(v0.48)*: The edge has depth: in towns of all five types fields within 260 m of built-up land have at most a third* of the mean area of those out in the country; rough grass and pasture take at least 45%* of the land near town; and out in the country crops have 25 to 85%* of the land (Oklahoma 33, Kansas 63, Iowa 86).
 - **TOWN-64** *(v0.48)*: No bright rim: what lies side by side at the edge of mowed land differs in OKLab by at most 0.06* on average and nowhere by more than 0.19* (aerial photographs: mown grass against tilled soil 0.13, against ripe wheat 0.19).
 - **TOWN-65** *(v0.48)*: The two hand-made towns have the new land as a picture only: the sim's cover is farmland, lawn and pavement as before (and TOWN-15 holds). In the picture all yards are mowed, at least 98%* of the trees in rows and groves stand on uncut grass, not in a crop, and no look of the ground needs more than 16 textures.
-- **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. From a medium city's middle outward its buildings cover less and less of the land and are lower: by the middle, at downtown's edge and in the blocks round it, in 20 cities together. No block of shops from curb to curb lies apart from downtown, and in the belt round them the share of single shops and offices along the streets falls from each block out to the next, houses standing among them. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
+- **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. From a medium city's middle outward its buildings cover less and less of the land and are lower: by the middle, at downtown's edge and in the blocks round it, in 20 cities together. No block of shops from curb to curb lies apart from downtown, and in the belt round them the share of single shops and offices along the streets falls from each block out to the next, houses standing among them. Buildings cover 8 to 20%* of a medium city's land for works. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
 - **TOWN-49**: In neighborhoods built since the 1970s poles stand along main roads only; in older ones they stand along side streets too. In 20 towns of each type.
@@ -793,8 +811,12 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 69. **Lots don't grow where buildings get fewer** (slice F): what opens farther out is yards and greens more than parking, for the user found large lots beside one or two small shops wrong.
 70. **The belt is houses with single shops among them, not looser blocks of shops** (slice F, the user's wishes of 2026-12-30): a block from curb to curb, however loose, still ends at a line across the street from lawns. The homes stay what fills a neighborhood; the shops are laid first, by street face, and homes take what is left, as in small towns.
 
+71. **Works get a street of their own, by the plan's rule for streets and not as part of a lot** (slice F): what lies more than a lot's depth from the main roads, two fifths of a piece with two of them and more with one, would stay bare, and a drive as long as a street for one lot is what no real works has. The street comes from the plan and the tile, like all others, so both tiles beside a road agree on it without asking each other.
+72. **Old apartments stand one by one among houses** (slice F), not in courts: before 1950 lots were a block's, and a court with a drive round it needs more land than half an old block. It is the same rule as for the shops round downtown.
+
 ## Changelog
 
+- v0.56 (2026-12-30, slice F): *Slice F: apartments, works and mobile home parks* new; decisions 71 and 72; names for works' streets; TOWN-45 widened. No homes, streets or main roads of the plan change. **Cost:** typed buildings on 9 to 14 km² more of a city (56 to 89 pieces of land in cities 1 to 3), at most as dense as a small town's works and courts; to be measured with the whole city (Cost).
 - v0.55 (2026-12-30, slice F, the user's wishes): a mixed belt between downtown and the neighborhoods; no block of shops by itself among houses; TOWN-45 says so; decision 70. **Cost:** 70 to 130 more typed buildings a city; to be measured with downtown (Cost).
 - v0.54 (2026-12-30, slice F, the user's wishes): each medium city's downtown is smaller, has an outline of its own and thins out from the center, and the old main streets round it are built, shops among houses; decisions 68 and 69; TOWN-37 and TOWN-45 say so. High-rises move with it. **Cost:** nothing by itself; downtown's cost is still to be bought back (Cost).
 - v0.53 (2026-12-30, slice F): *Slice F: downtown blocks and shops along main roads* new; decisions 63 to 67; TOWN-37 whole. Two highways that share a main road keep no land clear beside it: the plans of 23 of 40 medium cities change along that road. **Cost:** under Cost.
