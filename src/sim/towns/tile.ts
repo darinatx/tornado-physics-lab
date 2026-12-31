@@ -13,6 +13,7 @@ import { blockToWorld, withBeside } from "../../core/blocks/layout";
 import { columns, frontDoorX } from "../../core/damage/layout";
 import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
+import type { BallField } from "./ballFields";
 import { homeStream } from "./home";
 import { curvesOf, nearestOnPath, pathAt, pathStart, turnOf } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
@@ -67,6 +68,8 @@ export interface TilePlan {
   ground?: Ground;
   /** Streets of a tile's own that lead into land for works. */
   worksOf?(i: number, j: number): Path[];
+  /** The playing fields of its schools: marks on the ground. */
+  fieldsOf?(i: number, j: number): readonly BallField[];
   /** Highways and ramps in a tile and close round it. */
   paving?(i: number, j: number): { path: Path; cls: RoadClassId }[];
   /** Its buildings that aren't homes, with their land and lots. */
@@ -122,7 +125,9 @@ const cornerOfTile = (p: TilePlan, i: number, j: number): Point => ({ x: p.x0 + 
 export function tileStreets(p: TilePlan, i: number, j: number): StreetGraph {
   const g = homeStreets(p, i, j);
   const { x, z } = cornerOfTile(p, i, j);
-  for (const path of p.worksOf?.(i, j) ?? []) g.apart(path, "collector", (n) => [n.x - x, n.x - x - TILE, n.z - z, n.z - z - TILE].some((d) => Math.abs(d) < 0.05));
+  // (Where the old grid runs along their land they join it: no turning circle right beside a street.)
+  const reach = p.ageAt(i, j) === 0 ? T.joinOld : 0;
+  for (const path of p.worksOf?.(i, j) ?? []) g.apart(path, "collector", (n) => [n.x - x, n.x - x - TILE, n.z - z, n.z - z - TILE].some((d) => Math.abs(d) < 0.05), reach);
   return g;
 }
 function homeStreets(p: TilePlan, i: number, j: number): StreetGraph {
@@ -260,6 +265,8 @@ export interface Tile {
   homes: TileHome[];
   /** Buildings other than homes, each with its land, its lot and its ways in. */
   sites: Site[];
+  /** Its schools' playing fields. */
+  fields: readonly BallField[];
   /** What is paved in it and round it. */
   net: RoadNet;
   /** What covers its ground (tileGround.ts); without fields and creeks: none. */
@@ -350,6 +357,7 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   const blocks = withBeside(planned.flatMap((s) => s.blocks));
   let taken = 0;
   const sites = planned.map((s) => ({ ...s, blocks: blocks.slice(taken, (taken += s.blocks.length)) }));
+  const fields = p.fieldsOf?.(i, j) ?? [];
   const age = p.ageAt(i, j);
   // Before 1950 homes face the main roads too.
   const faced: HomeStreet[] =
@@ -357,15 +365,15 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   /** Its neighborhoods' (those with works come after them). */
   const lived = streets.filter((s) => !s.cls);
   const homes = age === null ? [] : homesOf([...lived, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b, age), p.ground, sites).map((h) => withDrive(p, h, age));
-  const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls }))), ...crossings.flatMap((c) => c.stretches)], [...corners, ...crossings.flatMap((c) => c.corners)], [...homes.map((h) => h.drive), ...sites.flatMap((s) => s.ways)], sites.flatMap((s) => s.pads));
+  const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls }))), ...crossings.flatMap((c) => c.stretches)], [...corners, ...crossings.flatMap((c) => c.corners)], [...homes.map((h) => h.drive), ...sites.flatMap((s) => s.ways)], [...sites.flatMap((s) => s.pads), ...fields.flatMap((o) => o.pads)]);
   const walls: Walls = new Places(30);
   for (const h of homes) walls.add(h);
   for (const s of sites) for (const b of [...s.blocks, ...(s.house ? [s.house] : [])]) for (const q of inPieces(b)) walls.add({ x: q.x, z: q.z, spec: q });
-  const ground = p.land ? layGround(p.land, p, i, j, { homes: [...homes.map((h) => h.spec), ...sites.flatMap((s) => s.house ?? [])], sites, net }) : null;
-  const trees = treesOf(p, i, j, lived, homes, sites, walls, net, ground);
+  const ground = p.land ? layGround(p.land, p, i, j, { homes: [...homes.map((h) => h.spec), ...sites.flatMap((s) => s.house ?? [])], sites, fields, net }) : null;
+  const trees = treesOf(p, i, j, lived, homes, sites, fields, walls, net, ground);
   const cars = carsOf(p, i, j, lived, homes, net);
   const parked = sites.flatMap((s, k) => lotVehicles(mix(p.number, FOR.cars, i, j, k + 1), s));
-  return { i, j, graph, streets, stretches, corners, homes, sites, net, ground, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: [...cars, ...parked].map((c, id) => ({ ...c, id })) };
+  return { i, j, graph, streets, stretches, corners, homes, sites, fields, net, ground, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: [...cars, ...parked].map((c, id) => ({ ...c, id })) };
 }
 
 function circleCorners(c: Point, out: Path, cls: RoadClassId): Corner[] {
@@ -405,7 +413,7 @@ export function wallDistance(b: Pick<HouseSpec, "x" | "z" | "yaw" | "width" | "d
   return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - b.width / 2), Math.max(0, Math.abs(dx * s + dz * c) - b.depth / 2));
 }
 
-function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], sites: readonly Site[], walls: Walls, net: RoadNet, ground: Uint8Array | null): TreeSpec[] {
+function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], sites: readonly Site[], fields: readonly BallField[], walls: Walls, net: RoadNet, ground: Uint8Array | null): TreeSpec[] {
   const r = draws(p.number, FOR.trees, i, j);
   const row = TOWN_ROADS.strip.local / 2 + TREES.streetSetback;
   const places: Point[] = [];
@@ -423,6 +431,8 @@ function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], ho
   const stand = new Places<TreeSpec>(12);
   for (const t of [...rowTrees(seed, places), ...lotTrees(seed, homes.map((h) => h.spec), [], false), ...rowTrees(mix(p.number, FOR.trees, i, j, 2), sites.flatMap((s) => s.trees)), ...openTrees(mix(p.number, FOR.trees, i, j, 3), (ground && p.countryOf?.(i, j, ground)) ?? [])]) {
     if (roadWithin(net, t.x, t.z, t.dbh / 2 + TREES.partClear)) continue;
+    const half = t.crownWidth / 2;
+    if (fields.some((o) => t.x > o.x0 - half && t.x < o.x1 + half && t.z > o.z0 - half && t.z < o.z1 + half)) continue;
     const plate = rootPlate(t) + TREES.wallClear;
     if (!walls.every(t.x, t.z, 16 + plate, (h) => wallDistance(h.spec, t.x, t.z) >= plate)) continue;
     if (!stand.every(t.x, t.z, 12, (o) => Math.hypot(o.x - t.x, o.z - t.z) >= (TREES.crownSpacing * Math.max(o.crownWidth, t.crownWidth)) / 2)) continue;

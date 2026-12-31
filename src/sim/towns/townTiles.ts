@@ -21,12 +21,12 @@ export function townTiles(p: TownPlan): TilePlan {
   const small = p.type === "small";
   const stores = small ? storeLand(p) : new Set<number>();
   const cellAt = (x: number, z: number) => Math.floor((z - z0) / c) * n + Math.floor((x - x0) / c);
-  /** Whether the streets of a neighborhood run here. (Downtown, old main streets and the flats round them have the old grid's; what stands there comes later.) */
+  /** Whether the streets of a neighborhood run here. (Downtown, old main streets, the flats round them and a medium city's old shops have the old grid's.) */
   const own = (k: number): boolean => {
     const u = p.use[k] as Use;
     // (In a small town its courts have land of their own, and shops along the old blocks have the grid behind them.)
     if (small) return u === USE.homes || u === USE.roomy || u === USE.main || (u === USE.shops && !stores.has(k));
-    return u === USE.homes || u === USE.roomy || u === USE.downtown || u === USE.main || (u === USE.flats && p.age[k] === 0);
+    return u === USE.homes || u === USE.roomy || u === USE.downtown || u === USE.main || ((u === USE.flats || (u === USE.shops && p.type === "medium")) && p.age[k] === 0);
   };
   const cells = (i: number, j: number) => Array.from({ length: q * q }, (_, k) => (j * q + Math.floor(k / q)) * n + i * q + (k % q));
   const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < N && j < N;
@@ -82,6 +82,7 @@ export function townTiles(p: TownPlan): TilePlan {
     tiles.downtown = { in: (i, j) => (i === I || i === I - 1) && (j === J || j === J - 1), at: (q) => [-1, 1].some((a) => [-1, 1].some((b) => down.at(q.x + a, q.z + b))) };
     const city = new CityTown(p, tiles);
     tiles.sitesOf = (i, j) => city.of(i, j);
+    tiles.fieldsOf = (i, j) => city.fieldsOf(i, j);
     tiles.worksOf = (i, j) => worksStreets(p, tiles, i, j);
   }
   const town = small || p.type === "rural" ? new SmallTown(p, tiles) : null;

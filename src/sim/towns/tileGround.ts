@@ -12,6 +12,7 @@ import { KIND, PIECE } from "../../core/terrain/roads";
 import type { RoadNet } from "../../core/terrain/roads";
 import { mix } from "./draws";
 import { builtUp } from "./fields";
+import type { BallField } from "./ballFields";
 import type { OpenLand } from "./fields";
 import type { Site } from "./sites";
 import type { TilePlan } from "./tile";
@@ -28,16 +29,20 @@ export const kindOf = (byte: number): GroundKind => (byte & 7) as GroundKind;
 export interface Laid {
   homes: readonly Pick<HouseSpec, "id" | "x" | "z" | "yaw" | "lot" | "width" | "depth">[];
   sites: readonly Pick<Site, "x" | "z" | "yaw" | "w" | "d" | "kind">[];
+  /** Playing fields: their grass, cut like the park's but by itself. */
+  fields?: readonly BallField[];
   net: RoadNet;
 }
 
 /** City land where nothing stands (yet): its lots' longest side, in points, and what covers them, in percent *(estimate)*. */
 type Kinds = readonly (readonly [GroundKind, number])[];
-const IDLE: { most: number; least: number; works: Kinds; homes: Kinds } = {
+const IDLE: { most: number; least: number; works: Kinds; homes: Kinds; shops: Kinds } = {
   most: 60,
   least: 30,
   works: [[GROUND.rough, 72], [GROUND.mowed, 18], [GROUND.pasture, 8], [GROUND.bare, 2]],
   homes: [[GROUND.mowed, 45], [GROUND.rough, 55]],
+  /** Between shops and offices that stand: mostly cut. */
+  shops: [[GROUND.mowed, 70], [GROUND.rough, 30]],
 };
 
 /** Not decided yet: between yards. */
@@ -99,7 +104,7 @@ export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, lai
   // --- What is built up: undecided first, but for parks and the like.
   // (A medium city's old blocks are all built on.)
   const metro = p.type === "large" || p.type === "major";
-  const lotsOf: Partial<Record<number, Kinds>> = { [USE.industry]: IDLE.works, [USE.flats]: IDLE.homes, ...(p.type !== "small" && { [USE.shops]: IDLE.works }), ...(metro && { [USE.downtown]: IDLE.works, [USE.main]: IDLE.works }) };
+  const lotsOf: Partial<Record<number, Kinds>> = { [USE.industry]: IDLE.works, [USE.flats]: IDLE.homes, ...(p.type !== "small" && { [USE.shops]: p.type === "medium" ? IDLE.shops : IDLE.works }), ...(metro && { [USE.downtown]: IDLE.works, [USE.main]: IDLE.works }) };
   const lots = (a0: number, b0: number, a1: number, b1: number, k: number, kinds: Kinds): void => {
     const [w, d] = [a1 - a0, b1 - b0];
     const long = Math.max(w, d);
@@ -150,6 +155,16 @@ export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, lai
     stamp(s, -s.w / 2 - 2, -3, s.w / 2 + 2, s.d + 2, groundByte(farm ? GROUND.pasture : works ? GROUND.rough : GROUND.mowed, hash(k, 8) & 7));
   }
   for (const h of laid.homes) stampYard(out, ox, oz, h, hash(h.id, 9));
+  for (const f of laid.fields ?? []) {
+    const [a0, b0, a1, b1] = [f.x0 - ox, f.z0 - oz, f.x1 - ox, f.z1 - oz].map((v) => clamp(Math.round(v / POINT))) as [number, number, number, number];
+    // (One shade all over, away from the park's.)
+    const byte = groundByte(GROUND.mowed, ((out[((b0 + b1) >> 1) * N + ((a0 + a1) >> 1)]! >> 3) + 4) & 7);
+    for (let b = b0; b < b1; b++)
+      for (let a = a0; a < a1; a++) {
+        if (f.round && Math.hypot(ox + (a + 0.5) * POINT - f.round.x, oz + (b + 0.5) * POINT - f.round.z) > f.round.r) continue;
+        out[b * N + a] = byte;
+      }
+  }
   strips(laid.net, ox, oz, (a, b, cls, near) => {
     const town = builtUp(useAt(a, b));
     const at = b * N + a;

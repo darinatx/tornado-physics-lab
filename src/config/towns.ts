@@ -186,6 +186,9 @@ export const TOWN_STREETS = {
   corners: 105,
   /** Half-acre lots: their streets and blocks are this much larger. */
   roomy: 1.5,
+  /** A street into land for works that ends this near to one of the old grid runs on to it; it leaves its road on one of that grid's lines if there is one no farther than this from where it would. */
+  joinOld: 60,
+  lineOld: 12,
   /** Two streets that meet a third from opposite sides are one, or this far apart. */
   jog: 45,
   /** The same on a main road. */
@@ -398,9 +401,11 @@ export const CITY_LAND = {
    *  their land where there is no such road; how far before its end the street does, clear of a highway's land by so much, and the shortest worth having; how deep a lot may be, how
    *  many of the lots still are empty, and what comes on the others: large sheds along the road and along the street, trucks' yards; the rest are small works. */
   works: { behind: [272, 292], off: 14, end: 34, clear: 24, least: 110, deep: 150, empty: 0.16, sheds: [0.6, 0.38], trucks: 0.17 },
-  /** Behind a corner's shops: a street like that, room for a large store between it and the busier road (from that road's middle), and the shares of the lots along it with offices, small
-   *  shops or offices on their own, a court of apartments (so many double rows, each so long); the rest have small works, and some are still empty. *(estimate)* */
-  behindShops: { behind: [236, 254], off: 14, end: 34, clear: 24, least: 90, deep: 150, empty: 0.2, office: 0.36, lone: 0.2, court: 0.3, rows: [1, 2], long: [34, 52] },
+  /** Behind a corner's shops: a street like that, room for a large store between it and the busier road (from that road's middle), and the shares of the lots along it with offices and with rows of
+   *  shops behind their cars; the rest have small shops or offices on their own, and a few are still empty. *(estimate)* */
+  behindShops: { behind: [236, 254], off: 14, end: 34, clear: 24, least: 90, deep: 150, empty: 0.08, office: 0.55, plaza: 0.2 },
+  /** Shops on the old blocks: along the streets the shares of the lots with offices, a row of shops, and small ones on their own. *(estimate)* */
+  oldShops: { office: 0.4, row: 0.2 },
   /** A trucks' yard: a small building by the road, behind it two rows of trailers so long with a lane between them wide enough to back out into. */
   truckYard: { width: [14, 22], depth: [12, 18], lawn: [4, 11], rows: [44, 88], lane: 23 },
   /** Mobile home parks: how deep. */
@@ -421,6 +426,23 @@ export const CITY_LAND = {
     land: 170,
     /** Parts of a school or hospital that stand no farther back from its walk than this (m) have doors there. */
     back: 8,
+  },
+  /** Playing fields at schools (m; Spec 24, Ball fields). Football with its two end zones, lines every 5 yards, and the 400 m track round it: straights, the radius of its inner edge, how wide
+   *  (NFHS; World Athletics' standard track, eight lanes). Baseball and softball: how far the fence is, how far apart the bases, the radius of the infield's bare soil round the pitcher's plate, of that round
+   *  home plate and of the mound, and how far the soil goes on past the foul lines (NFHS rule 1-2; softball infields are all bare). Soccer: a high school's and one for younger players. */
+  fields: {
+    football: { long: 109.73, wide: 48.77, zone: 9.14, yards: 4.572, track: { straight: 84.39, radius: 36.5, wide: 9.76, chords: 18 } },
+    baseball: { fence: 94, bases: 27.43, soil: 28.96, home: 3.96, mound: 2.74, past: 3.4 },
+    softball: { fence: 61, bases: 18.29, soil: 18.29, home: 0, mound: 0, past: 1.2 },
+    soccer: { high: [100, 59.4], small: [73.2, 45.7], area: [0.165, 0.62] },
+    /** Round every field, to the next one and to a school's lot; to a street's curb. */
+    apart: 9,
+    curb: 12,
+    /** What a high school and the other schools have, the largest first. */
+    high: ["track", "baseball", "softball", "soccer"],
+    other: ["softball", "smallSoccer"],
+    /** How many of the tracks are red; the rest are black. *(estimate)* */
+    red: 0.65,
   },
   /** A row of shops behind its own field of rows that lead to the doors: double rows, how deep the shops are, and the lane behind them. */
   plaza: { modules: [3, 5], depth: [15, 21], lane: 6.1 },

@@ -7,6 +7,7 @@ import { TILE, TOWN_TYPES, USE } from "../../config/towns";
 import type { TownType } from "../../config/towns";
 import { pathAt, pathLength } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
+import type { Pad, PadKind } from "../../core/terrain/roads";
 import { downtownOf } from "./downtown";
 import { highwayName } from "./names";
 import { skylineOf } from "./skyline";
@@ -114,6 +115,8 @@ export function townMap(w: WholeTown): TownMapData {
   };
 }
 
+/** What counts as paved there: a school's track too. */
+const PAVED = new Set<PadKind>(["asphalt", "track", "concrete", "gravel"]);
 /** What stands in a tile. */
 export function tileMap(w: WholeTown, i: number, j: number): TileMapData {
   const t = layTile(w.tiles, i, j);
@@ -126,6 +129,6 @@ export function tileMap(w: WholeTown, i: number, j: number): TileMapData {
     streets: t.streets.map((s) => ({ half: ROAD_CLASSES[s.cls ?? "local"].half, line: lineOf(s.path, 1.5, dx, dz) })),
     homes: boxes([...t.homes.map((h) => h.spec), ...t.sites.flatMap((s) => s.house ?? [])]),
     blocks: boxes(t.sites.flatMap((s) => s.blocks)),
-    lots: Float32Array.from(t.sites.flatMap((s) => s.pads.filter((q) => q.kind !== "stalls" && q.kind !== "island" && q.kind !== "pool").flatMap((q) => [q.x - dx, q.z - dz, q.x + q.dx * q.length - dx, q.z + q.dz * q.length - dz, q.half]))),
+    lots: Float32Array.from([...t.sites, ...t.fields].flatMap((s) => (s.pads as readonly Pad[]).filter((q) => PAVED.has(q.kind)).flatMap((q) => [q.x - dx, q.z - dz, q.x + q.dx * q.length - dx, q.z + q.dz * q.length - dz, q.half]))),
   };
 }

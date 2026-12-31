@@ -46,7 +46,8 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
       return { n: k + 1, p, t, blocks: core.map((o) => o.site), out: core.map((o) => o.own.out), round: round.map((o) => o.site), roundOut: round.map((o) => o.own.out) };
     });
     shops = cities.slice(0, 4).flatMap(({ n, p, t }) =>
-      tilesWith(p, USE.shops).slice(0, 6).flatMap(([i, j]) =>
+      // (From the middle out: old blocks and newer corners.)
+      tilesWith(p, USE.shops).filter((_, k, l) => k % Math.floor(l.length / 6) === 0).flatMap(([i, j]) =>
         t.sitesOf!(i, j).filter((s) => { const q = { x: s.x + 15 * Math.sin(s.yaw), z: s.z + 15 * Math.cos(s.yaw) }; return s.kind !== "downtown" && !downtownOf(p)!.belt(q.x, q.z) && p.use[Math.floor((q.z - p.z0) / p.c) * p.n + Math.floor((q.x - p.x0) / p.c)] === USE.shops; }).map((site) => ({ n, i, j, site })),
       ),
     );
@@ -188,7 +189,7 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
     // (What else stands on that land: town-civic.test.ts.)
     const kinds = new Set(shops.map((s) => s.site.kind));
     for (const k of ["store", "shops", "office"] as const) expect(kinds).toContain(k);
-    expect([...kinds].filter((k) => !["store", "shops", "office", "court", "yard", "church", "fire", "hospital", "mall"].includes(k))).toEqual([]);
+    expect([...kinds].filter((k) => !["store", "shops", "office", "church", "fire", "hospital", "mall"].includes(k))).toEqual([]);
     const tiles = new Map<string, Site[]>();
     for (const { n, i, j, site } of shops) {
       const { p, t } = cities[n - 1]!;
@@ -200,7 +201,10 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
       expect(countOf([...siteFaults(site), ...openEnds(site), ...walkFaults(site)]), `city ${n} ${site.kind}`).toEqual({});
     }
     for (const l of tiles.values()) l.forEach((s, k) => expect(l.some((o, m) => m > k && sitesMeet(s, o))).toBe(false));
-    expect([...tiles.values()].filter((l) => l.some((s) => s.kind === "store")).length / tiles.size).toBeGreaterThan(0.8);
+    // (The old blocks, a hundred meters deep, have no room for one.)
+    const newer = [...tiles].filter(([key]) => { const [n, i, j] = key.split(" ").map(Number) as [number, number, number]; return cities[n - 1]!.p.age[j * 2 * cities[n - 1]!.p.n + i * 2]! > 0; });
+    expect(newer.length).toBeGreaterThan(5);
+    expect(newer.filter(([, l]) => l.some((s) => s.kind === "store")).length / newer.length).toBeGreaterThan(0.8);
   });
 
   test("TOWN-01, TOWN-21: a city's buildings are the same whichever tile is asked for first", () => {

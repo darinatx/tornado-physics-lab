@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.70) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.71) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -477,7 +477,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   are used again and new ones thinned evenly, each then standing for more; none flying is cut short. The same seed and run give the same shards. Seen small, a shard is a dot
   that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
 - **REND-49** *(v1.53)*: Roads that aren't a grid (Spec 24, lines and arcs) are drawn in the ground's own material as the grid's streets are (REND-35): from the very lists the sim looks them up in,
-  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance; front walks too *(v1.55)*. *(v1.62)* **Seen from street level a road is a road as far as one sees**, with its curbs, and a crossing has the asphalt of the roads that meet there, with no concrete on it but the gutters round its corners: every edge goes by the pixel's size across that edge, not by its longest side, which a few meters above the ground is a hundred times its width. Only a road narrower than the pixel across it gives way to the paved share of the ground there. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
+  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance; front walks too *(v1.55)*. *(v1.62)* **Seen from street level a road is a road as far as one sees**, with its curbs, and a crossing has the asphalt of the roads that meet there, with no concrete on it but the gutters round its corners: every edge goes by the pixel's size across that edge, not by its longest side, which a few meters above the ground is a hundred times its width. Only a road narrower than the pixel across it gives way to the paved share of the ground there. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots. *(v1.71)* Playing fields (Spec 24, Ball fields) are drawn from the same lists: a running track, an infield's bare soil and the white lines on the grass, at any distance as sharp as a lot's edges.
 - **REND-50** *(v1.53; v1.58: for generated towns, Spec 24)*: A generated town is drawn whole, in tiles of a quarter section. **Once it is loaded, every tile that is in view and nearer than 12 km is drawn in the same
   picture,** after a quick turn or a jump to another view too, and no other is. Within the distance of REND-45 it is drawn in full, by cells of a third of a tile (parked cars with wheels and windows within 200 m), also where a
   building only reaches into the picture from a cell outside it; until that is made, and beyond, as simple shapes, in which every building and tree has its own place, size, angle, height and color. A home that the storm changed is
@@ -836,6 +836,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.71 (2026-12-31, Phase 16 slice F): tracks, infields and field lines (REND-49; Spec 24, TOWN-67). **Cost:** one more branch for a strip, and only where one lies. Approved.
 - v1.70 (2026-12-30, Phase 16 slice F): the starting view goes along when a town or its map (Spec 24) puts the tornado elsewhere, and stands down the path where the start is far from the middle or beside it (REND-17). **Cost:** none. Approved.
 - v1.69 (2026-12-30, Phase 16 slice D2; asked for by the user): the ground drawn by what grows there (decision 37; Spec 24, TOWN-61, 64, 65). **Cost:** Spec 24, Cost. Approved.
 - v1.68 (2026-12-30, from `main`, where it was v1.54 with decisions 31 and 32; asked for by the user after a mock-up): the storm view's tornado: a funnel that forms as a thin torn rope and grows into the rule's (REND-71), joined to the wall cloud up to the storm's base (REND-28), inner vortices as ribs

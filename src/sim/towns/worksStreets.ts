@@ -1,6 +1,6 @@
 /**
  * Streets into land for works, and behind the shops on a corner (Spec 24, Slice F): from the quieter of the main roads it lies on straight in to a turning circle, so far from the busier one that
- * sheds with their courts have room along that, and on both sides of the street. From the plan alone, like every street.
+ * sheds with their courts have room along that, and on both sides of the street. In the old parts it runs on to the grid beside it, and shops there have the grid itself. From the plan alone, like every street.
  */
 import type { RoadClassId } from "../../config/roads";
 import { CITY_LAND, TILE, TOWN_STREETS as T, USE } from "../../config/towns";
@@ -36,7 +36,7 @@ export function worksStreets(p: TownPlan, t: TilePlan, i: number, j: number): Pa
   for (let k = 0; k < q * q; k++) {
     const [a, b] = [k % q, Math.floor(k / q)];
     const cell = (j * q + b) * n + i * q + a;
-    const W: Land | null = p.use[cell] === USE.industry ? CITY_LAND.works : p.use[cell] === USE.shops && civicOf(p, t).get(cell) !== "mall" ? CITY_LAND.behindShops : null;
+    const W: Land | null = p.use[cell] === USE.industry ? CITY_LAND.works : p.use[cell] === USE.shops && p.age[cell] && civicOf(p, t).get(cell) !== "mall" ? CITY_LAND.behindShops : null;
     if (!W) continue;
     // The roads it lies on.
     const sides = ([[true, a === 0, 1], [true, a === q - 1, -1], [false, b === 0, 1], [false, b === q - 1, -1]] as const).flatMap(([alongZ, on, way]) => {
@@ -59,12 +59,14 @@ export function worksStreets(p: TownPlan, t: TilePlan, i: number, j: number): Pa
     const s = o.cell + at;
     return [o.alongZ ? { x: x0 + (o.way > 0 ? 0 : TILE), z: z0 + s, h: o.way > 0 ? 0 : Math.PI, k: 0, l } : { x: x0 + s, z: z0 + (o.way > 0 ? 0 : TILE), h: o.way > 0 ? Math.PI / 2 : -Math.PI / 2, k: 0, l }];
   };
+  // (In the old parts it goes on from the grid's streets.)
+  const slack = t.ageAt(i, j) === 0 ? T.lineOld : 0;
   /** The place for one that leaves all these roads: across from another street, or well away from it. (Both sides of a road draw the same place, and keep to the same streets.) */
   const place = (l: readonly Way[]): number => {
     const { alongZ, cell, lo, hi } = l[0]!;
     const others = l.flatMap((o) => Object.values(openingsOf(t, alongZ, o.u, o.v)).flatMap((d) => d.map((v: number) => v - cell)));
     const want = draws(p.number, FOR.edge, 7, Number(alongZ), l[0]!.u, l[0]!.v, cell > 0 ? 1 : 0).in(lo, hi);
-    const places = [want, ...others.filter((d) => d >= lo && d <= hi), ...Array.from({ length: 13 }, (_, e) => lo + ((hi - lo) * e) / 12)].sort((x, y) => Math.abs(x - want) - Math.abs(y - want));
+    const places = [want, ...others.filter((d) => d >= lo - slack && d <= hi + slack), ...Array.from({ length: 13 }, (_, e) => lo + ((hi - lo) * e) / 12)].sort((x, y) => Math.abs(x - want) - Math.abs(y - want));
     const free = (d: number) => Math.min(...others.map((o) => (Math.abs(o - d) < 0.5 ? T.opposite : Math.abs(o - d))), T.opposite);
     return places.find((d) => free(d) >= T.opposite) ?? places.reduce((x, y) => (free(y) > free(x) ? y : x));
   };

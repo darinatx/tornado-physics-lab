@@ -9,9 +9,9 @@ import { ARM, STALL_PITCH } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
 import type { GroundCover } from "../core/terrain/roughness";
 
-/** Linear reflectances: worn asphalt, broom-finished concrete (a little lighter than old slabs), and
- *  white traffic paint. */
-export const STREET_COLOR = { asphalt: [0.115, 0.115, 0.115], concrete: [0.4, 0.39, 0.365], paint: [0.82, 0.82, 0.8], pool: [0.04, 0.3, 0.38], gravel: [0.33, 0.3, 0.25] } as const;
+/** Linear reflectances: worn asphalt, broom-finished concrete (a little lighter than old slabs),
+ *  white traffic paint; a running track's red rubber and a ball field's red clay (estimates). */
+export const STREET_COLOR = { asphalt: [0.115, 0.115, 0.115], concrete: [0.4, 0.39, 0.365], paint: [0.82, 0.82, 0.8], pool: [0.04, 0.3, 0.38], gravel: [0.33, 0.3, 0.25], track: [0.24, 0.062, 0.04], clay: [0.3, 0.135, 0.07] } as const;
 
 /** The paving data as the shader reads it: one texel per crossing (its arms), one per lot (its
  *  driveway) and four per block (its stalls, and the paved ground it has: its own lot, or the paved zone

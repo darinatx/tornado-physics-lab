@@ -51,10 +51,16 @@ export interface Pad {
   /** Stalls: the width of each along the strip, and how far left of its middle the line lies that they face (none: open at both ends). */
   readonly stall?: number;
   readonly spine?: number;
+  /** Bare soil: only as far as a circle of this radius reaches, its middle `CLAY_IN` times that from the strip's first corner, on its left side; negative: the whole circle, the strip as
+   *  wide as it. */
+  readonly round?: number;
 }
-export type PadKind = "asphalt" | "concrete" | "gravel" | "island" | "pool" | "stalls";
-/** What stands in a strip's place for the kind; a positive number there is its stalls' width. */
-const PAD = { asphalt: 0, gravel: -0.25, concrete: -1, island: -2, pool: -3 } as const;
+/** "track" is a running track's asphalt. The last three are marks on a playing field's grass, no pavement: bare soil, grass within that, and lines like those of stalls (Spec 24, Ball fields). */
+export type PadKind = "asphalt" | "track" | "concrete" | "gravel" | "island" | "pool" | "stalls" | "clay" | "grass" | "chalk";
+/** What stands in a strip's place for the kind; a positive number there is its stalls' width, or with `CHALK` more a field's lines. */
+const PAD = { asphalt: 0, gravel: -0.25, track: -0.4, concrete: -1, island: -2, pool: -3, clay: -4, grass: -5 } as const;
+export const CHALK = 1000;
+export const CLAY_IN = 0.57;
 /** No line that the stalls face. */
 const OPEN = 1e3;
 
@@ -287,15 +293,15 @@ function onPad(D: Float64Array, q: number, x: number, z: number, margin: number)
 }
 
 /** The strip of a lot at (x, z) that counts there: an island or a pool before the pavement round it. "stalls" are only paint. */
-function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): Exclude<PadKind, "stalls"> | null {
+function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): "asphalt" | "concrete" | "gravel" | "island" | "pool" | null {
   const from = n.cells[c]! + n.cells[c + 1]!;
   const to = from + n.cells[c + 2]!;
-  let on: Exclude<PadKind, "stalls"> | null = null;
+  let on: ReturnType<typeof padIn> = null;
   for (let k = from; k < to; k++) {
     const q = n.list[k]! * DRIVE;
     if (n.drives[q + 5]! >= 0) break;
     const kind = n.drives[q + 6]!;
-    if (kind > 0 || !onPad(n.drives, q, x, z, kind === PAD.island ? -margin : margin)) continue;
+    if (kind > 0 || kind < PAD.pool || !onPad(n.drives, q, x, z, kind === PAD.island ? -margin : margin)) continue;
     if (kind === PAD.island) return "island";
     if (kind === PAD.pool) return "pool";
     on = kind === PAD.concrete ? "concrete" : kind === PAD.gravel ? "gravel" : "asphalt";
@@ -320,7 +326,7 @@ export function onRoadStall(n: RoadNet, x: number, z: number): boolean {
     const q = n.list[k]! * DRIVE;
     if (n.drives[q + 5]! >= 0) break;
     const w = n.drives[q + 6]!;
-    if (w <= 0 || !onPad(n.drives, q, x, z, h)) continue;
+    if (w <= 0 || w >= CHALK || !onPad(n.drives, q, x, z, h)) continue;
     const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
     const s = ux * n.drives[q + 2]! + uz * n.drives[q + 3]!;
     const v = ux * n.drives[q + 3]! - uz * n.drives[q + 2]!;
@@ -469,10 +475,12 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   const bare = gridded(pieces, new Float64Array(0));
   const lines = new Float64Array(DRIVE * (pads.length + drives.length));
   // (Whoever only wants the pavement stops at the first that isn't plain.)
-  const plain = (p: Pad) => p.kind === "asphalt" || p.kind === "concrete" || p.kind === "gravel";
-  [...pads.filter(plain), ...pads.filter((p) => p.kind === "island" || p.kind === "pool"), ...pads.filter((p) => p.kind === "stalls")].forEach((p, k) =>
-    lines.set([p.x, p.z, p.dx, p.dz, p.length, -p.half, p.kind === "stalls" ? p.stall! : PAD[p.kind], p.kind === "stalls" ? (p.spine ?? OPEN) : 0], k * DRIVE),
-  );
+  const plain = (p: Pad) => p.kind === "asphalt" || p.kind === "track" || p.kind === "concrete" || p.kind === "gravel";
+  const mark = (p: Pad) => p.kind === "clay" || p.kind === "grass" || p.kind === "chalk";
+  [...pads.filter(plain), ...pads.filter((p) => p.kind === "island" || p.kind === "pool"), ...pads.filter((p) => p.kind === "stalls"), ...pads.filter(mark)].forEach((p, k) => {
+    const lined = p.kind === "stalls" ? p.stall! : p.kind === "chalk" ? CHALK + p.stall! : null;
+    lines.set([p.x, p.z, p.dx, p.dz, p.length, -p.half, lined ?? PAD[p.kind as keyof typeof PAD], lined === null ? (p.round ?? 0) : (p.spine ?? OPEN)], k * DRIVE);
+  });
   /** From (x, z) straight out until this much on either side is past the curb; a lot's way in goes on over the gutter. */
   const out = (v: DriveLine, k: number, x: number, z: number, half: number): number => {
     const over = ROADS.driveOver + (v.lot ? STREETS.gutter : 0);

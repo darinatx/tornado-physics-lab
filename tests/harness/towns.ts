@@ -67,8 +67,8 @@ export function squeezes(g: StreetGraph, box: { x: number; z: number; size: numb
 export const walls = (b: Tile["homes"][number]["spec"]): Slab => slab(b, -b.width / 2, b.width / 2, -b.depth / 2, b.depth / 2);
 /** Each home's drive, and its walk (as far out as it runs, from the drive's middle to the door's far side). */
 export const strips = (t: Tile): [Slab, Slab][] => {
-  // (The strips of the lots come before them.)
-  const first = t.sites.reduce((n, s) => n + s.pads.length, 0);
+  // (The strips of the lots and of playing fields come before them.)
+  const first = [...t.sites, ...t.fields].reduce((n, s) => n + s.pads.length, 0);
   return t.homes.map((h, k) => {
     const [length, half, off, walk] = [4, 5, 6, 7].map((q) => t.net.drives[DRIVE * (first + k) + q]!) as [number, number, number, number];
     const d = h.drive;

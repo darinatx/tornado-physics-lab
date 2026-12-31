@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { TOWN_VIEW } from "../config/render";
 import { ROAD_CLASSES, ROADS } from "../config/roads";
 import { PARKING, STREETS } from "../config/terrain";
-import { DRIVE, PIECE } from "../core/terrain/roads";
+import { CHALK, CLAY_IN, DRIVE, PIECE } from "../core/terrain/roads";
 import type { RoadNet } from "../core/terrain/roads";
 import { STREET_COLOR } from "./streets";
 
@@ -67,11 +67,12 @@ vec3 lotGravel(vec2 w, float p, float plain) {
 }
 // A lot's color at w and how much of the pixel (p m across) it covers: its asphalt and gravel (stone: the gravel alone), its concrete, the paint on them, islands with and without
 // their curbs, and a pool with and without its coping (padIn and onRoadStall in core/terrain/roads.ts).
-vec4 lotPaint(vec2 w, float p, float plain, float black, float stone, float pale, float lines, float isle, float green, float pool, float wet) {
+vec4 lotPaint(vec2 w, float p, float plain, float black, float stone, float red, float pale, float lines, float isle, float green, float pool, float wet) {
   float paved = min(black + pale, 1.0);
   float cover = max(paved - green, 0.0);
   if (cover <= 0.0) return vec4(0.0);
   vec3 asphalt = mix(lotAsphalt(w, p, plain), lotGravel(w, p, plain), min(stone / max(black, 1e-4), 1.0));
+  asphalt = mix(asphalt, ${vec(STREET_COLOR.track)} * (0.9 + 0.2 * mix(streetNoise(w / 5.0), 0.5, plain)), min(red / max(black, 1e-4), 1.0));
   vec3 concrete = lotConcrete(w, plain);
   vec3 c = mix(asphalt, concrete, clamp((pale + isle - green) / cover, 0.0, 1.0));
   c = mix(c, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3)));
@@ -164,12 +165,16 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   // A lot's strips: asphalt and gravel together, gravel, concrete, paint, islands, and islands inside their curbs.
   float black = 0.0;
   float stone = 0.0;
+  float red = 0.0;
   float pale_ = 0.0;
   float lines = 0.0;
   float isle = 0.0;
   float green = 0.0;
   float pool = 0.0;
   float wet = 0.0;
+  // A ball field's bare soil, and the lines on it and on the grass.
+  float clay = 0.0;
+  float chalk = 0.0;
   for (int k = 0; k < nd; k++) {
     int q = roadEntry(from + np + k);
     vec4 a = roadDrive(q, 0);
@@ -183,15 +188,25 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
       if (b.z > 0.0) {
         const float LINE = ${f(PARKING.line / 2)};
         float field = streetSpan(s, -LINE, b.x + LINE, along_) * streetSpan(v, b.y - LINE, LINE - b.y, over);
-        lines = max(lines, field * max(stallLines(s, b.z, along_), streetSpan(v - b.w, -LINE, LINE, over)));
+        bool grass = b.z >= ${f(CHALK)};
+        float drawn_ = field * max(stallLines(s, grass ? b.z - ${f(CHALK)} : b.z, along_), streetSpan(v - b.w, -LINE, LINE, over));
+        if (grass) chalk = max(chalk, drawn_);
+        else lines = max(lines, drawn_);
         continue;
       }
       float c = streetSpan(s, 0.0, b.x, along_) * streetSpan(v, b.y, -b.y, over);
       if (b.z > -0.5) {
         black += c;
-        if (b.z < -0.125) stone += c;
+        if (b.z < -0.3) red += c;
+        else if (b.z < -0.125) stone += c;
       }
       else if (b.z > -1.5) pale_ += c;
+      else if (b.z < -4.5) clay *= 1.0 - c;
+      else if (b.z < -3.5) {
+        float R = abs(b.w);
+        float in_ = b.w < 0.0 ? R : ${f(CLAY_IN)} * R;
+        clay += (1.0 - clay) * c * clamp(0.5 - (length(vec2(s - in_, v + b.y + in_)) - R) / p, 0.0, 1.0);
+      }
       else if (b.z < -2.5) {
         pool += c;
         wet += streetSpan(s, ${f(POOL_RIM)}, b.x - ${f(POOL_RIM)}, along_) * streetSpan(v, b.y + ${f(POOL_RIM)}, -b.y - ${f(POOL_RIM)}, over);
@@ -238,8 +253,15 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
     // (Over the gutter, to the street's asphalt.)
     street = vec4(mix(street.rgb, as, min(drive * near / street.a, 1.0) * clamp(0.5 + (d + curb * ${f(STREETS.gutter)}) / edge, 0.0, 1.0)), street.a);
   }
+  // (A field lies on no lot.)
+  float marked = (clay + chalk * (1.0 - clay)) * near;
+  if (marked > 0.0) {
+    vec3 soil = mix(${vec(STREET_COLOR.clay)} * (0.86 + 0.28 * mix(streetNoise(at / 2.3), 0.5, smoothstep(2.0, 8.0, p))), ${vec(STREET_COLOR.paint)} * 0.9, chalk / max(clay + chalk * (1.0 - clay), 1e-4));
+    float all = street.a + marked * (1.0 - street.a);
+    street = vec4(mix(soil, street.rgb, street.a / all), all);
+  }
   if (black + pale_ <= 0.0) return street;
-  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, stone, pale_, lines, isle, green, pool, wet) * vec4(1.0, 1.0, 1.0, near);
+  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, stone, red, pale_, lines, isle, green, pool, wet) * vec4(1.0, 1.0, 1.0, near);
   float cover = street.a + lot.a * (1.0 - street.a);
   return vec4(mix(lot.rgb, street.rgb, street.a / max(cover, 1e-4)), cover);
 }`;

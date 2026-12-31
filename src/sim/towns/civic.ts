@@ -33,18 +33,20 @@ function choose(p: TownPlan, t: Pick<TilePlan, "roadAt">): ReadonlyMap<number, C
     return l.filter((c): c is RoadClassId => !!c);
   };
   const free = (use: number, room: number) => p.cells.filter((k) => p.use[k] === use && p.room[k]! >= room && roads(k).length && !out.has(k));
+  // (On the old blocks' land the grid runs on through it: no room there for a hospital or a mall.)
+  const whole = (room: number) => free(USE.shops, room).filter((k) => p.age[k]);
   const best = (l: readonly number[], value: (k: number) => number) => l.reduce<number | null>((m, k) => (m === null || value(k) > value(m) ? k : m), null);
 
   // The hospital by the older parts, on a main road; in a larger city a second one, out in the newer ones.
   const hospitals: number[] = [];
   for (let k = 0; k < Math.max(1, Math.round(people / C.hospital.people)); k++) {
-    const one = best(free(USE.shops, 0.95), (o) => -Math.abs(hospitals.length ? Math.min(...hospitals.map((h) => far(o, at(h)))) - C.hospital.apart : far(o, mid) - C.hospital.from) + C.hospital.luck * luck(o, 1));
+    const one = best(whole(0.95), (o) => -Math.abs(hospitals.length ? Math.min(...hospitals.map((h) => far(o, at(h)))) - C.hospital.apart : far(o, mid) - C.hospital.from) + C.hospital.luck * luck(o, 1));
     if (one === null) break;
     hospitals.push(one);
     out.set(one, "hospital");
   }
   // The mall out along the busiest roads, where land was still free around 1970.
-  const wide = free(USE.shops, 1).filter((k) => roads(k).length > 1);
+  const wide = whole(1).filter((k) => roads(k).length > 1);
   const mall = best(wide, (k) => p.age[k]! + (roads(k).includes("highway") ? 1.5 : 0) + 0.5 * roads(k).filter((c) => c === "arterial").length + 0.8 * luck(k, 2));
   if (mall !== null) out.set(mall, "mall");
 

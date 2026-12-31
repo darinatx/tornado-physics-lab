@@ -111,13 +111,30 @@ export class StreetGraph {
     b.edges.push(e);
     return e;
   }
-  /** A street by itself that touches no other, from a main road to another or to a turning circle. */
-  apart(path: Path, cls: RoadClassId, onRoad: (p: Point) => boolean): void {
+  /** A street by itself, from a main road to another or to a turning circle; where another street crosses its way within `reach` m of its end, it runs on to that. */
+  apart(path: Path, cls: RoadClassId, onRoad: (p: Point) => boolean, reach = 0): void {
     const [a, b] = [pathStart(path), pathEnd(path)];
     const from: Node = { x: a.x, z: a.z, road: true, circle: false, edges: [] };
-    const to: Node = { x: b.x, z: b.z, road: onRoad(b), circle: !onRoad(b), edges: [] };
-    this.nodes.push(from, to);
-    this.link(from, to, path, this.edges.reduce((v, e) => Math.max(v, e.street), -1) + 1).cls = cls;
+    const street = this.edges.reduce((v, e) => Math.max(v, e.street), -1) + 1;
+    const on = onRoad(b) || !reach ? null : this.meet({ x: b.x, z: b.z, h: b.h, k: 0, l: reach });
+    const to: Node = on ? on.node : { x: b.x, z: b.z, road: onRoad(b), circle: !onRoad(b), edges: [] };
+    this.nodes.push(from, ...(on ? [] : [to]));
+    this.link(from, to, on ? [...path, { x: b.x, z: b.z, h: b.h, k: 0, l: on.s }] : path, street).cls = cls;
+  }
+  /** The first street that a straight line meets: where, as a crossing of its own if there is none, and how far along the line. */
+  private meet(line: Path[number]): { node: Node; s: number } | null {
+    let first: { e: Edge; s: number; t: number } | null = null;
+    for (const e of this.edges) for (const c of crossPaths([line], e.path)) if (!first || c.s < first.s) first = { e, s: c.s, t: c.t };
+    if (!first) return null;
+    const { e, s, t } = first;
+    const near = t < 1 ? e.a : e.len - t < 1 ? e.b : null;
+    if (near) return { node: near, s };
+    const q = pathAt(e.path, t);
+    const node: Node = { x: q.x, z: q.z, road: false, circle: false, edges: [] };
+    this.nodes.push(node);
+    this.remove(e);
+    for (const [u, v, c] of [[e.a, node, cutPath(e.path, 0, t)], [node, e.b, cutPath(e.path, t, e.len)]] as const) this.link(u, v, c, e.street, e.kind);
+    return { node, s };
   }
   remove(e: Edge): void {
     this.edges.splice(this.edges.indexOf(e), 1);
@@ -578,7 +595,7 @@ export class StreetGraph {
       let best: Edge | null = null;
       let least = 0.1;
       for (const o of n.edges) {
-        if (o === e || done.has(o)) continue;
+        if (o === e || done.has(o) || o.cls !== e.cls) continue;
         const d = Math.abs(turnOf(pathStart(outOf(o, n)).h - h));
         if (d < least) [best, least] = [o, d];
       }

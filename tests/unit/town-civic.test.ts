@@ -87,11 +87,11 @@ describe("Spec 24 — a medium city's schools, hospitals, mall, churches and fir
       });
   });
 
-  test("TOWN-34, TOWN-35, TOWN-39: behind corner shops a street of their own leaves the road that has no large store, touches no neighborhood's street, and has offices, small courts and small works on both sides, no house", () => {
+  test("TOWN-34, TOWN-35, TOWN-39: behind corner shops a street of their own leaves the road that has no large store, touches no neighborhood's street, and has offices and shops on both sides, no apartments and no house", () => {
     let [streets, both, land] = [0, 0, 0];
     const kinds = new Set<string>();
     for (const { n, p, t } of cities.slice(0, 4)) {
-      const list = [...new Set(p.cells.filter((k) => p.use[k] === USE.shops).map((k) => `${Math.floor((k % p.n) / p.q)},${Math.floor(Math.floor(k / p.n) / p.q)}`))].slice(0, 7);
+      const list = [...new Set(p.cells.filter((k) => p.use[k] === USE.shops && p.age[k]).map((k) => `${Math.floor((k % p.n) / p.q)},${Math.floor(Math.floor(k / p.n) / p.q)}`))].slice(0, 7);
       for (const s of list) {
         const [i, j] = s.split(",").map(Number) as [number, number];
         const tile = layTile(t, i, j);
@@ -115,7 +115,7 @@ describe("Spec 24 — a medium city's schools, hospitals, mall, churches and fir
     }
     expect(streets / land).toBeGreaterThan(0.7);
     expect(both / streets).toBeGreaterThan(0.75);
-    expect(kinds).toEqual(new Set(["office", "court", "shops", "yard"]));
+    expect(kinds).toEqual(new Set(["office", "shops"]));
     expect(CITY_LAND.behindShops.behind[0]).toBeGreaterThan(CITY_LAND.deep);
   });
 });
