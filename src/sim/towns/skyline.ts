@@ -3,6 +3,7 @@
  * very ones that stand there.
  */
 import { SKYLINE, TILE, TOWN_STREETS as T, USE } from "../../config/towns";
+import { downtownOf } from "./downtown";
 import { draws, FOR } from "./draws";
 import { TYPE_NO } from "./highways";
 import type { TownPlan } from "./plan";
@@ -33,6 +34,7 @@ function made(p: TownPlan, S: (typeof SKYLINE)["medium"]): HighRise[] {
   const mid = p.centers.find((o) => o.main)!;
   // An old grid's blocks: the long way north and south where its long streets run east and west.
   const [bw, bd] = p.number % 2 === 1 ? [T.blockLong, T.blockShort] : [T.blockShort, T.blockLong];
+  const down = downtownOf(p)!;
   const all: (Omit<HighRise, "stories"> & { far: number })[] = [];
   const cells = p.cells.filter((k) => p.use[k] === USE.downtown).sort((a, b) => a - b);
   for (const cell of cells) {
@@ -47,11 +49,13 @@ function made(p: TownPlan, S: (typeof SKYLINE)["medium"]): HighRise[] {
         const front = (k: number, side: number, step: number) => ((k + (side > 0 ? 1 : 0)) % Math.round(TILE / step) === 0 ? S.behindMain : S.behind);
         const x = tx + (block[0] + 0.5) * bw + u * (bw / 2 - front(block[0], u, bw) - w / 2);
         const z = tz + (block[1] + 0.5) * bd + v * (bd / 2 - front(block[1], v, bd) - d / 2);
-        all.push({ x, z, w, d, cell, block, far: (Math.hypot(x - mid.x, z - mid.z) + 60) * r.in(S.off[0], S.off[1]) });
+        const far = (Math.hypot(x - mid.x, z - mid.z) + 60) * r.in(S.off[0], S.off[1]);
+        // (On downtown's own blocks only: its outline is by blocks.)
+        if (down.at(x, z)?.core) all.push({ x, z, w, d, cell, block, far });
       }
   }
   all.sort((a, b) => a.far - b.far);
-  // One on each piece of downtown first, then wherever they stand nearest.
+  // One in each quarter round the middle first, then wherever they stand nearest.
   const first = cells.map((k) => all.find((o) => o.cell === k)!);
   const rest = all.filter((o) => !first.includes(o)).slice(0, Math.max(0, count - first.length));
   return [...first, ...rest]

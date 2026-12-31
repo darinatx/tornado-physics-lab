@@ -3,6 +3,7 @@ import { MAP_COLORS as C, MAP_LAND, MAP_ROADS, TOWN_MAP as M } from "../../confi
 import type { MapLand } from "../../config/townMap";
 import { TILE, USE } from "../../config/towns";
 import type { MapRoad, TileMapData, TownMapData } from "../../sim/towns/mapData";
+import { blockBox, downtownBlocks, landAt } from "./land";
 import type { Station } from "./path";
 import { toPage, toTown } from "./view";
 import type { Box, MapView, Size } from "./view";
@@ -13,8 +14,7 @@ const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((k) => pars
 const KIND_OF = new Map<number, MapLand>(Object.entries(MAP_LAND).flatMap(([k, v]) => v.uses.map((u) => [u, k as MapLand] as const)));
 /** Which kind of land the map shows at a place. */
 export function landKind(t: TownMapData, x: number, z: number): MapLand {
-  const [i, j] = [Math.floor((x - t.x0) / t.c), Math.floor((z - t.z0) / t.c)];
-  return i < 0 || j < 0 || i >= t.n || j >= t.n ? "open" : KIND_OF.get(t.use[j * t.n + i]!)!;
+  return KIND_OF.get(landAt(t, x, z))!;
 }
 const ORDER: readonly MapRoad[] = ["country", "collector", "arterial", "ramp", "highway", "divided", "freeway"];
 const PAINT: Record<MapRoad, string> = { country: C.country, collector: C.arterial, arterial: C.arterial, ramp: C.highway, highway: C.highway, divided: C.freeway, freeway: C.freeway, street: C.street };
@@ -74,6 +74,8 @@ export class MapPainter {
   private readonly tiles = new Map<number, TileInk>();
   /** Where the picture has words already (px). */
   private words: { x: number; y: number; w: number; h: number }[] = [];
+  /** The land the map has by blocks, in its colors. */
+  private readonly old = { downtown: new Path2D(), shops: new Path2D() };
   /** The outline of each downtown and the box round it. */
   private readonly downtowns: { line: Path2D; box: Box; name: string; info: string }[] = [];
 
@@ -98,27 +100,31 @@ export class MapPainter {
       if (!p) this.roads.set(r.kind, (p = new Path2D()));
       trace(p, r.line);
     }
+    for (let k = 0; k < t.old.blocks.length; k += 3) {
+      const b = blockBox(t, t.old.blocks[k]!, t.old.blocks[k + 1]!);
+      this.old[t.old.blocks[k + 2] ? "downtown" : "shops"].rect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0);
+    }
     this.findDowntowns();
   }
 
   private findDowntowns(): void {
     const { t } = this;
-    const all = new Set([...t.cells].filter((k) => t.use[k] === USE.downtown));
-    const seen = new Set<number>();
-    for (const first of all) {
+    const all = new Map(downtownBlocks(t).map(([u, v]) => [`${u},${v}`, [u, v] as const]));
+    const seen = new Set<string>();
+    for (const first of all.keys()) {
       if (seen.has(first)) continue;
       const part = [first];
       seen.add(first);
       const line = new Path2D();
       const box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
       for (let e = 0; e < part.length; e++) {
-        const k = part[e]!;
-        const [x, z] = [t.x0 + (k % t.n) * t.c, t.z0 + Math.floor(k / t.n) * t.c];
-        Object.assign(box, { x0: Math.min(box.x0, x), z0: Math.min(box.z0, z), x1: Math.max(box.x1, x + t.c), z1: Math.max(box.z1, z + t.c) });
-        for (const [o, a, b, c, d] of [[k - 1, 0, 0, 0, 1], [k + 1, 1, 0, 1, 1], [k - t.n, 0, 0, 1, 0], [k + t.n, 0, 1, 1, 1]] as const)
+        const [u, v] = all.get(part[e]!)!;
+        const b = blockBox(t, u, v);
+        Object.assign(box, { x0: Math.min(box.x0, b.x0), z0: Math.min(box.z0, b.z0), x1: Math.max(box.x1, b.x1), z1: Math.max(box.z1, b.z1) });
+        for (const [o, xa, za, xb, zb] of [[`${u - 1},${v}`, b.x0, b.z0, b.x0, b.z1], [`${u + 1},${v}`, b.x1, b.z0, b.x1, b.z1], [`${u},${v - 1}`, b.x0, b.z0, b.x1, b.z0], [`${u},${v + 1}`, b.x0, b.z1, b.x1, b.z1]] as const)
           if (!all.has(o)) {
-            line.moveTo(x + a * t.c, z + b * t.c);
-            line.lineTo(x + c * t.c, z + d * t.c);
+            line.moveTo(xa, za);
+            line.lineTo(xb, zb);
           } else if (!seen.has(o)) {
             seen.add(o);
             part.push(o);
@@ -183,6 +189,13 @@ export class MapPainter {
     g.setTransform(k, 0, 0, k, dpr * (o.w / 2 - v.x * v.s), dpr * (o.h / 2 - v.z * v.s));
     g.lineJoin = "round";
     g.lineCap = "butt";
+    for (const kind of ["shops", "downtown"] as const) {
+      // (With a hair round each, so that no seam shows between two.)
+      g.fillStyle = g.strokeStyle = MAP_LAND[kind].color;
+      g.lineWidth = 0.8 / v.s;
+      g.fill(this.old[kind]);
+      g.stroke(this.old[kind]);
+    }
     const near = this.wanted(v, o).flatMap((w) => this.tiles.get(w.key) ?? []);
     const S = MAP_ROADS.street;
     g.fillStyle = C.lot;

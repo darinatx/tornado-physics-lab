@@ -97,7 +97,9 @@ export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, lai
   wet(land, ox, oz, field, rough(99));
 
   // --- What is built up: undecided first, but for parks and the like.
-  const lotsOf: Partial<Record<number, Kinds>> = { [USE.industry]: IDLE.works, [USE.downtown]: IDLE.works, [USE.flats]: IDLE.homes, ...(p.type !== "small" && { [USE.shops]: IDLE.works, [USE.main]: IDLE.works }) };
+  // (A medium city's old blocks are all built on.)
+  const metro = p.type === "large" || p.type === "major";
+  const lotsOf: Partial<Record<number, Kinds>> = { [USE.industry]: IDLE.works, [USE.flats]: IDLE.homes, ...(p.type !== "small" && { [USE.shops]: IDLE.works }), ...(metro && { [USE.downtown]: IDLE.works, [USE.main]: IDLE.works }) };
   const lots = (a0: number, b0: number, a1: number, b1: number, k: number, kinds: Kinds): void => {
     const [w, d] = [a1 - a0, b1 - b0];
     const long = Math.max(w, d);

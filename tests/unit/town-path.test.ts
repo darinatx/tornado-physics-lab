@@ -10,6 +10,7 @@ import { driftVelocity } from "../../src/core/storm/steering";
 import { damageEdges } from "../../src/sim/damageWidth";
 import { createSim } from "../../src/sim/loop";
 import { tileMap, townMap } from "../../src/sim/towns/mapData";
+import { downtownOf } from "../../src/sim/towns/downtown";
 import { skylineOf } from "../../src/sim/towns/skyline";
 import { idFor, originOf, partsOf, townOf } from "../../src/sim/towns/townId";
 import type { GeneratedId } from "../../src/sim/towns/townId";
@@ -277,16 +278,43 @@ describe("Spec 24 — the map's colors and its downtown", () => {
     expect(Object.values(MAP_LAND).flatMap((k) => k.uses as readonly number[]).sort((a, b) => a - b)).toEqual(Object.values(USE).sort((a, b) => a - b));
   });
 
-  test("TOWN-37: in 20 medium cities downtown is one piece round the middle, with 4 to 7 high-rises, at least one on each part of it, and the map shows those", () => {
+  test("TOWN-37: in 20 medium cities downtown is one piece of 18 to 32 blocks round the middle in an outline of its own, with 4 to 7 high-rises, one or more in each quarter, and the map shows those very blocks", () => {
     const S = SKYLINE.medium;
     const counts = new Set<number>();
+    const outlines = new Set<string>();
+    /** Of the blocks 250 to 450 m from the middle, along its main roads and between them: how many, and how many of them are downtown. */
+    const reach = { road: [0, 0], between: [0, 0] };
     for (let no = 1; no <= 20; no++) {
       const w = new WholeTown(`medium:${no}`);
       const { plan: p } = w;
       const down = p.cells.filter((k) => p.use[k] === USE.downtown);
       const main = p.centers.find((c) => c.main)!;
-      expect(down.length, `medium ${no}`).toBe(4);
-      for (const k of down) expect(Math.hypot(p.x0 + ((k % p.n) + 0.5) * p.c - main.x, p.z0 + (Math.floor(k / p.n) + 0.5) * p.c - main.z), `medium ${no}`).toBeLessThan(2 * p.c);
+      const d = downtownOf(p)!;
+      const core = d.blocks.filter((b) => b.core);
+      expect(core.length, `medium ${no}`).toBeGreaterThanOrEqual(18);
+      expect(core.length, `medium ${no}`).toBeLessThanOrEqual(32);
+      outlines.add(core.map((b) => `${b.u} ${b.v}`).join());
+      // One piece that holds the four blocks round the middle, without a hole.
+      const has = new Set(core.map((b) => `${b.u} ${b.v}`));
+      const flood = (from: [number, number], through: (u: number, v: number) => boolean) => {
+        const seen = new Set([from.join(" ")]);
+        const list = [from];
+        for (const [u, v] of list)
+          for (const [a, b] of [[u - 1, v], [u + 1, v], [u, v - 1], [u, v + 1]] as [number, number][])
+            if (Math.abs(a) < 12 && Math.abs(b) < 12 && through(a, b) && !seen.has(`${a} ${b}`)) seen.add(`${a} ${b}`), list.push([a, b]);
+        return seen;
+      };
+      for (const [u, v] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) expect(has.has(`${u} ${v}`)).toBe(true);
+      expect(flood([0, 0], (u, v) => has.has(`${u} ${v}`)).size, `medium ${no}`).toBe(core.length);
+      expect(flood([11, 11], (u, v) => !has.has(`${u} ${v}`)).size, `medium ${no}`).toBe(23 * 23 - core.length);
+      for (let v = -8; v < 8; v++)
+        for (let u = -8; u < 8; u++) {
+          const [x, z] = [Math.abs(u + 0.5) * d.bw, Math.abs(v + 0.5) * d.bd];
+          if (Math.hypot(x, z) < 250 || Math.hypot(x, z) > 450) continue;
+          const l = x < d.bw || z < d.bd ? reach.road : reach.between;
+          l[0]!++;
+          if (has.has(`${u} ${v}`)) l[1]!++;
+        }
       const highs = skylineOf(p);
       counts.add(highs.length);
       expect(highs.length).toBeGreaterThanOrEqual(S.count[0]);
@@ -298,14 +326,25 @@ describe("Spec 24 — the map's colors and its downtown", () => {
         expect(h.stories).toBeGreaterThanOrEqual(S.low);
         if (i) expect(h.stories).toBeLessThanOrEqual(highs[i - 1]!.stories);
         // Whole on its own block, and no other there.
-        expect(down).toContain(h.cell);
+        expect(d.at(h.x, h.z)?.core).toBe(true);
+        expect([-1, 1].every((a) => [-1, 1].every((b) => d.at(h.x + (a * h.w) / 2, h.z + (b * h.d) / 2) === d.at(h.x, h.z)))).toBe(true);
         for (const o of highs.slice(0, i)) expect(Math.abs(o.x - h.x) < (o.w + h.w) / 2 + 6 && Math.abs(o.z - h.z) < (o.d + h.d) / 2 + 6).toBe(false);
       });
       const m = townMap(w);
       expect(m.highs.length).toBe(5 * highs.length);
       for (let k = 0; k < m.highs.length; k += 5) expect(landKind(m, m.highs[k]!, m.highs[k + 1]!)).toBe("downtown");
+      // Block by block as it is built: downtown, the shops round it, and houses on the plan's other old blocks.
+      for (const k of p.cells.filter((o) => p.use[o] === USE.downtown || p.use[o] === USE.main))
+        for (const [a, b] of [[0.1, 0.1], [0.5, 0.4], [0.9, 0.6]] as const) {
+          const [x, z] = [p.x0 + ((k % p.n) + a) * p.c, p.z0 + (Math.floor(k / p.n) + b) * p.c];
+          const own = d.at(x, z);
+          expect(landKind(m, x - w.dx, z - w.dz)).toBe(own ? (own.core ? "downtown" : "shops") : "homes");
+        }
     }
     expect(counts.size).toBeGreaterThan(2);
+    expect(outlines.size).toBe(20);
+    // It reaches out along them.
+    expect(reach.road[1]! / reach.road[0]!).toBeGreaterThan(1.3 * (reach.between[1]! / reach.between[0]!));
   });
 
   test("TOWN-27: seen from close by, the map shows the very streets and homes of the tiles, in the town's coordinates", () => {
@@ -313,8 +352,8 @@ describe("Spec 24 — the map's colors and its downtown", () => {
     const base = wholeTown("medium:3");
     const { i, j } = base.at(400, 400);
     const [m, t] = [tileMap(base, i, j), base.tile(i, j)!];
-    expect(m.homes.length).toBe(5 * t.homes.length);
-    t.homes.forEach((h, k) => expect(Math.hypot(m.homes[5 * k]! - h.x, m.homes[5 * k + 1]! - h.z)).toBeLessThan(0.01));
+    expect(m.homes.length).toBe(6 * t.homes.length);
+    t.homes.forEach((h, k) => expect(Math.hypot(m.homes[6 * k]! - h.x, m.homes[6 * k + 1]! - h.z)).toBeLessThan(0.01));
     expect(m.streets.length).toBeGreaterThan(2);
     expect(w.plan.cells).toEqual(base.plan.cells);
   });

@@ -26,7 +26,7 @@ export function mix(...keys: readonly number[]): number {
 }
 
 /** What a stream is for. */
-export const FOR = { edge: 1, tile: 2, lots: 3, house: 4, trees: 5, poles: 6, cars: 7, survey: 8, roads: 9, growth: 10, use: 11, names: 12, skyline: 13, hoods: 14, sites: 15, land: 16 } as const;
+export const FOR = { edge: 1, tile: 2, lots: 3, house: 4, trees: 5, poles: 6, cars: 7, survey: 8, roads: 9, growth: 10, use: 11, names: 12, skyline: 13, hoods: 14, sites: 15, land: 16, downtown: 17 } as const;
 
 export function draws(...keys: readonly number[]): Draws {
   const rng = createRng(mix(...keys));

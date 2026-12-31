@@ -4,7 +4,7 @@
  */
 import { MAP_COLORS, MAP_LAND, TOWN_MAP as M } from "../../config/townMap";
 import type { MapLand } from "../../config/townMap";
-import { PATH, TILE, TOWN_TYPES, USE } from "../../config/towns";
+import { PATH, TILE, TOWN_TYPES } from "../../config/towns";
 import type { Vec2 } from "../../core/math/vec";
 import { pathLength, placeAt } from "../../core/storm/path";
 import type { DamageEdges } from "../../sim/damageWidth";
@@ -18,6 +18,7 @@ import { landKind, MapPainter } from "./draw";
 import type { PathInk } from "./draw";
 import { MapGestures } from "./gestures";
 import type { MapAct, PathPart } from "./gestures";
+import { blockBox, downtownBlocks } from "./land";
 import { factsOf, partAt, pathLine, pulled, stations, within } from "./path";
 import type { PathLine, Station } from "./path";
 import { fitted, kept, slid, toPage, toTown, zoomed } from "./view";
@@ -174,7 +175,7 @@ export function createTownMap(host: MapHost): TownMap {
       const t = m.data;
       painter = new MapPainter(t);
       wait.hidden = true;
-      downtownBtn.hidden = !t.cells.some((k) => t.use[k] === USE.downtown);
+      downtownBtn.hidden = !downtownBlocks(t).length;
       look("both");
     } else if (m.kind === "width") {
       if (m.no === asked) [edges, changed] = [m.edges, true];
@@ -207,7 +208,10 @@ export function createTownMap(host: MapHost): TownMap {
       const far = Math.max(all.x1 - all.x0, all.z1 - all.z0) > 40_000;
       box = far ? boxOf([line.start, line.end], 6000) : all;
     }
-    if (what === "downtown") box = boxOf([...t.cells].filter((k) => t.use[k] === USE.downtown).map((k) => ({ x: t.x0 + ((k % t.n) + 0.5) * t.c, z: t.z0 + (Math.floor(k / t.n) + 0.5) * t.c })), t.c);
+    if (what === "downtown") {
+      const down = downtownBlocks(t).map(([u, v]) => blockBox(t, u, v));
+      box = boxOf(down.flatMap((b) => [{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z1 }]), 200);
+    }
     view = fitted(box, size, 0.05, M.closest);
     least = Math.min(fitted(townBox(t), size, 0.05).s, view.s) * 0.6;
     moved = true;

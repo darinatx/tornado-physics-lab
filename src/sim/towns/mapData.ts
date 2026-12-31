@@ -3,10 +3,11 @@
  * tile what stands there. Made on a thread of its own; the page only draws it.
  */
 import { ROAD_CLASSES } from "../../config/roads";
-import { TILE, TOWN_TYPES } from "../../config/towns";
+import { TILE, TOWN_TYPES, USE } from "../../config/towns";
 import type { TownType } from "../../config/towns";
 import { pathAt, pathLength } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
+import { downtownOf } from "./downtown";
 import { highwayName } from "./names";
 import { skylineOf } from "./skyline";
 import { layTile } from "./tile";
@@ -26,6 +27,9 @@ export interface TownMapData {
   x0: number;
   z0: number;
   use: Uint8Array;
+  /** Downtown, and round a medium city's the old blocks with shops: a grid of blocks w by d m from (x, z), and of each its column, its row and whether it is downtown.
+   *  (The other old blocks have houses, and `use` says so.) */
+  old: { x: number; z: number; w: number; d: number; blocks: Int16Array };
   age: Uint8Array;
   cells: Int32Array;
   /** Main roads and highways as lines: [x, z, x, z, …]. */
@@ -87,6 +91,10 @@ export function townMap(w: WholeTown): TownMapData {
   for (const r of p.access.ramps) roads.push({ kind: "ramp", line: lineOf(r.path, 4, dx, dz) });
   for (const h of p.highways) roads.push({ kind: h.kind, name: highwayName(h), line: lineOf(h.path, 8, dx, dz) });
   const names = w.example ? null : w.names;
+  const down = downtownOf(p);
+  const old = down
+    ? { x: down.mid.x - dx, z: down.mid.z - dz, w: down.bw, d: down.bd, blocks: Int16Array.from(down.blocks.flatMap((b) => [b.u, b.v, Number(b.core)])) }
+    : { x: w.x0, z: w.z0, w: p.c, d: p.c, blocks: Int16Array.from(p.cells.flatMap((k) => (p.use[k] === USE.downtown ? [k % p.n, Math.floor(k / p.n), 1] : []))) };
   return {
     type: p.type,
     name: names?.town ?? "",
@@ -96,7 +104,8 @@ export function townMap(w: WholeTown): TownMapData {
     c: p.c,
     x0: w.x0,
     z0: w.z0,
-    use: Uint8Array.from(p.use),
+    use: Uint8Array.from(p.use, (u) => (down && (u === USE.downtown || u === USE.main) ? USE.homes : u)),
+    old,
     age: Uint8Array.from(p.age),
     cells: Int32Array.from(p.cells),
     roads,

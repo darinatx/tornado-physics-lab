@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { DOWNTOWN, TILE, USE } from "../../src/config/towns";
 
 import { isLead } from "../../src/core/blocks/layout";
+import { downtownOf } from "../../src/sim/towns/downtown";
 import { planTown } from "../../src/sim/towns/plan";
 import type { TownPlan } from "../../src/sim/towns/plan";
 import { siteCorners, sitesMeet } from "../../src/sim/towns/sites";
@@ -19,7 +20,11 @@ interface City {
   n: number;
   p: TownPlan;
   t: TilePlan;
+  /** Downtown's blocks, and how far out each counts; and the old ones with shops round it. */
   blocks: Site[];
+  out: number[];
+  round: Site[];
+  roundOut: number[];
 }
 /** The tiles with this use of a city. */
 const tilesWith = (p: TownPlan, use: number): [number, number][] => [...new Set(p.cells.filter((k) => p.use[k] === use).map((k) => `${Math.floor((k % p.n) / p.q)},${Math.floor(Math.floor(k / p.n) / p.q)}`))].map((s) => s.split(",").map(Number) as [number, number]);
@@ -32,14 +37,21 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
     cities = Array.from({ length: 20 }, (_, k) => {
       const p = planTown("medium", k + 1);
       const t = townTiles(p);
-      return { n: k + 1, p, t, blocks: tilesWith(p, USE.downtown).flatMap(([i, j]) => t.sitesOf!(i, j)).filter((s) => s.kind === "downtown") };
+      const d = downtownOf(p)!;
+      const all = tilesWith(p, USE.downtown).flatMap(([i, j]) => t.sitesOf!(i, j)).filter((s) => s.kind === "downtown").map((site) => {
+        const c = siteCorners(site);
+        return { site, own: d.at((c[0]!.x + c[2]!.x) / 2, (c[0]!.z + c[2]!.z) / 2)! };
+      });
+      expect(new Set(all.map((o) => o.own)).size).toBe(d.blocks.length);
+      const [core, round] = [all.filter((o) => o.own.core), all.filter((o) => !o.own.core)];
+      return { n: k + 1, p, t, blocks: core.map((o) => o.site), out: core.map((o) => o.own.out), round: round.map((o) => o.site), roundOut: round.map((o) => o.own.out) };
     });
     shops = cities.slice(0, 4).flatMap(({ n, p, t }) => tilesWith(p, USE.shops).slice(0, 6).flatMap(([i, j]) => t.sitesOf!(i, j).filter((s) => s.kind !== "downtown").map((site) => ({ n, i, j, site }))));
   }, 60000);
 
   test("TOWN-37: every high-rise of the plan stands where the map shows it, as wide, deep and tall; nothing else has 7 stories, and next to it stand buildings of 1 to 6", () => {
-    for (const { n, p, blocks } of cities) {
-      const all = blocks.flatMap((s) => s.blocks).filter((b) => isLead(b));
+    for (const { n, p, blocks, round } of cities) {
+      const all = [...blocks, ...round].flatMap((s) => s.blocks).filter((b) => isLead(b));
       for (const h of skylineOf(p)) {
         const b = all.find((q) => Math.hypot(q.x - h.x, q.z - h.z) < 0.1);
         expect(b, `city ${n}: ${h.stories} stories at ${h.x.toFixed(0)}, ${h.z.toFixed(0)}`).toBeDefined();
@@ -52,15 +64,18 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
   });
 
   test("TOWN-37, TOWN-31: no downtown block and no high-rise lies on land a highway keeps clear, also where two highways share one road out of the middle", () => {
-    for (const { n, p, t, blocks } of cities) {
+    for (const { n, p, t, blocks: core, round } of cities) {
+      const blocks = [...core, ...round];
       for (const h of skylineOf(p)) expect(t.ground!.clear(h.x, h.z), `city ${n}: a high-rise`).toBeGreaterThan(Math.hypot(h.w, h.d) / 2);
       for (const s of blocks) for (const c of siteCorners(s)) expect(t.ground!.clear(c.x, c.z), `city ${n}: a block's corner`).toBeGreaterThan(0);
     }
   });
 
-  test("TOWN-02, TOWN-45: a downtown block has buildings wall to wall on all four sides, each front at the sidewalk, and nothing on another", () => {
-    for (const { n, blocks } of cities.slice(0, 8)) {
-      expect(blocks.length, `city ${n}`).toBe(48);
+  test("TOWN-02, TOWN-45: a block by the city's middle has buildings nearly wall to wall along both long sides, each front at the sidewalk, one farther out still a row along each, and nothing lies on another", () => {
+    const near: number[] = [];
+    for (const { n, blocks: core, out, round, roundOut } of cities.slice(0, 8)) {
+      const blocks = [...core, ...round];
+      const far = [...out, ...roundOut];
       for (const [k, s] of blocks.entries()) {
         for (const c of siteCorners(s)) expect(blocks.some((o, m) => m > k && sitesMeet(s, o)), `${c.x}`).toBe(false);
         // Along each long side, how much of the sidewalk has a wall behind it: all but a small lot's gap.
@@ -73,26 +88,29 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
             all++;
             if (s.blocks.some((b) => inBox(boxOfBlock(b), x, z, 0.1))) wall++;
           }
-          expect(wall / all, `city ${n} block ${k}`).toBeGreaterThan(0.75);
+          expect(wall / all, `city ${n} block ${k}`).toBeGreaterThan(far[k]! < 0.4 ? 0.6 : 0.35);
+          if (far[k]! < 0.4) near.push(wall / all);
         }
       }
     }
+    expect(near.reduce((a, v) => a + v, 0) / near.length).toBeGreaterThan(0.85);
   });
 
   test("TOWN-43, TOWN-44, TOWN-53, TOWN-54, TOWN-55: every downtown lot can be used, its cars stand whole in their places, and a walk leads to every door", () => {
-    for (const { n, blocks } of cities.slice(0, 6))
-      for (const [k, s] of blocks.entries()) {
+    for (const { n, blocks, round } of cities.slice(0, 8))
+      for (const [k, s] of [...blocks, ...round].entries()) {
         expect(countOf([...siteFaults(s), ...openEnds(s), ...walkFaults(s)]), `city ${n} block ${k}`).toEqual({});
         expect(countOf(carFaults(s, lotVehicles(k, s))), `city ${n} block ${k}`).toEqual({});
       }
   });
 
-  test("TOWN-45: 15 to 25% of downtown's land is lots, in the middle of its blocks, and none takes half a block", () => {
-    for (const { n, blocks } of cities) {
+  test("TOWN-45: 15 to 25% of downtown's land is lots, in the middle of its blocks, and none takes a third of a block", () => {
+    for (const { n, blocks, round } of cities) {
+      for (const s of round) expect(s.pads.filter((p) => p.kind === "asphalt").reduce((v, p) => v + 2 * p.half * p.length, 0) / (s.w * s.d)).toBeLessThan(0.33);
       let [lots, land] = [0, 0];
       for (const s of blocks) {
         const own = s.pads.filter((p) => p.kind === "asphalt").reduce((v, p) => v + 2 * p.half * p.length, 0);
-        expect(own / (s.w * s.d), `city ${n}`).toBeLessThan(0.5);
+        expect(own / (s.w * s.d), `city ${n}`).toBeLessThan(0.33);
         [lots, land] = [lots + own, land + s.w * s.d];
       }
       expect(lots / land, `city ${n}`).toBeGreaterThan(0.15);
@@ -100,16 +118,35 @@ describe("Spec 24 — a medium city's downtown and its shops", () => {
     }
   });
 
-  test("TOWN-57: no two blocks are alike, and by the city's middle buildings are taller than at downtown's edge", () => {
-    for (const { blocks } of cities.slice(0, 5)) expect(new Set(blocks.map((s) => s.blocks.map((b) => `${b.type}${Math.round(b.width)}`).join())).size).toBe(48);
-    const mean = (near: boolean) => {
-      const l = cities.flatMap(({ p, blocks }) => {
-        const m = p.centers.find((c) => c.main)!;
-        return blocks.filter((s) => { const c = siteCorners(s); const far = Math.hypot((c[0]!.x + c[2]!.x) / 2 - m.x, (c[0]!.z + c[2]!.z) / 2 - m.z); return near ? far < 200 : far > 400; });
-      }).flatMap((s) => s.blocks).filter((b) => isLead(b) && (b.stories ?? 1) < 7);
-      return l.reduce((v, b) => v + (b.stories ?? 1) * areaOf(b), 0) / l.reduce((v, b) => v + areaOf(b), 0);
-    };
-    expect(mean(true)).toBeGreaterThan(1.15 * mean(false));
+  test("TOWN-45, TOWN-57: no two blocks are alike, and from the city's middle outward buildings cover less of the land and are lower: by the middle, at downtown's edge, round it", () => {
+    for (const { blocks, round } of cities.slice(0, 5)) expect(new Set([...blocks, ...round].map((s) => s.blocks.map((b) => `${b.type}${Math.round(b.width)}`).join())).size).toBe(blocks.length + round.length);
+    const all = cities.flatMap(({ blocks, out, round, roundOut }) => [...blocks.map((s, k) => ({ s, out: out[k]! })), ...round.map((s, k) => ({ s, out: roundOut[k]! }))]);
+    const [middle, edge, far] = [[0, 0.4], [0.75, 1.2], [1.6, 2.01]].map(([a, b]) => {
+      const l = all.filter((o) => o.out >= a! && o.out < b!).map((o) => o.s);
+      const [land, own] = [l.reduce((v, s) => v + s.w * s.d, 0), l.flatMap((s) => s.blocks).filter((q) => isLead(q))];
+      return { cover: own.reduce((v, q) => v + areaOf(q), 0) / land, floor: own.reduce((v, q) => v + (q.stories ?? 1) * areaOf(q), 0) / land };
+    }) as [{ cover: number; floor: number }, { cover: number; floor: number }, { cover: number; floor: number }];
+    expect(middle.cover).toBeGreaterThan(0.5);
+    expect(edge.cover).toBeLessThan(0.87 * middle.cover);
+    expect(far.cover).toBeLessThan(0.95 * edge.cover);
+    expect(middle.floor).toBeGreaterThan(2 * edge.floor);
+    expect(edge.floor).toBeGreaterThan(far.floor);
+  });
+
+  test("TOWN-35, TOWN-37: no old block round downtown lies bare: each has shops or houses", () => {
+    for (const { n, p, t } of cities.slice(0, 3)) {
+      const d = downtownOf(p)!;
+      for (const [i, j] of tilesWith(p, USE.downtown)) {
+        const { homes } = layTile(t, i, j);
+        const with_ = new Set(homes.map((h) => `${Math.floor((h.spec.x - d.mid.x) / d.bw)} ${Math.floor((h.spec.z - d.mid.z) / d.bd)}`));
+        for (let z = t.z0 + j * TILE + d.bd / 2; z < t.z0 + (j + 1) * TILE; z += d.bd)
+          for (let x = t.x0 + i * TILE + d.bw / 2; x < t.x0 + (i + 1) * TILE; x += d.bw) {
+            const use = p.use[Math.floor((z - p.z0) / p.c) * p.n + Math.floor((x - p.x0) / p.c)];
+            if (use !== USE.downtown && use !== USE.main) continue;
+            expect(!!d.at(x, z) || with_.has(`${Math.floor((x - d.mid.x) / d.bw)} ${Math.floor((z - d.mid.z) / d.bd)}`), `city ${n} at ${x.toFixed(0)}, ${z.toFixed(0)}`).toBe(true);
+          }
+      }
+    }
   });
 
   test("TOWN-34, TOWN-35, TOWN-44, TOWN-45: shops, stores and offices stand on their land along the main road, whole in their tile, a store on most pieces, their ways out well apart, and every lot can be used", () => {

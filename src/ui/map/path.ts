@@ -1,7 +1,7 @@
 /** The tornado's path on a town's map (Spec 24, TOWN-27): where it lies, and what moving it or pulling an end makes of it. Pure; the town's coordinates. */
 import { TOWN_MAP } from "../../config/townMap";
 import { PATH, USE } from "../../config/towns";
-import type { Age, Use } from "../../config/towns";
+import type { Age } from "../../config/towns";
 import type { Vec2 } from "../../core/math/vec";
 import { headingDir, matureFor, pathBetween, pathLength, pathSpan, placeAt } from "../../core/storm/path";
 import type { PathTiming } from "../../core/storm/path";
@@ -9,6 +9,7 @@ import type { DamageEdges } from "../../sim/damageWidth";
 import { startBefore } from "../../sim/towns/start";
 import type { TownMapData } from "../../sim/towns/mapData";
 import { homesOn } from "../../sim/towns/homesOn";
+import { landAt } from "./land";
 
 export type Timing = PathTiming & { heading: number };
 /** Where its middle was put; null: as the town has it. */
@@ -96,8 +97,7 @@ export function stations(start: Vec2, p: Timing, edges: readonly DamageEdges[], 
 const SIDES = ["east", "northeast", "north", "northwest", "west", "southwest", "south", "southeast"] as const;
 /** What part of town a place is in, in words; null: the fields. */
 export function partOf(t: TownMapData, x: number, z: number): string | null {
-  const [i, j] = [Math.floor((x - t.x0) / t.c), Math.floor((z - t.z0) / t.c)];
-  const use = i < 0 || j < 0 || i >= t.n || j >= t.n ? USE.none : t.use[j * t.n + i];
+  const use = landAt(t, x, z);
   if (use === USE.none) return null;
   if (use === USE.downtown) return "downtown";
   let c = t.centers[0]!;
@@ -140,7 +140,7 @@ export function factsOf(t: TownMapData, line: readonly Station[], step = 80): Pa
         const [x, z] = [l.x + v * (r.x - l.x), l.z + v * (r.z - l.z)];
         const [i, j] = [Math.floor((x - t.x0) / t.c), Math.floor((z - t.z0) / t.c)];
         if (i < 0 || j < 0 || i >= t.n || j >= t.n) continue;
-        const use = t.use[j * t.n + i] as Use;
+        const use = landAt(t, x, z);
         if (use === USE.downtown) see("downtown", FACTS.part);
         homes += (homesOn(use, t.age[j * t.n + i] as Age) * (L / n) * (wide / rows)) / 1e6;
       }

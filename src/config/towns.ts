@@ -317,6 +317,14 @@ export const LOTS = {
 
 /** A medium city's downtown (Spec 24, Slice F: downtown blocks and shops along main roads). Lengths in m; estimates (look) unless a source is named. */
 export const DOWNTOWN = {
+  /** Its outline: how many blocks; how much farther out than it lies a block counts at most, by each of two waves round the middle and by its own share; and along
+   *  a main road out of the middle, how much of its distance counts. */
+  blocks: [22, 32],
+  waves: [0.05, 0.25],
+  uneven: 0.15,
+  road: [0.62, 0.95],
+  /** Of the old blocks round it, how many are shops and offices: at its edge, and twice as far out. The others have houses. */
+  round: [0.55, 0.1],
   /** Sidewalk round a block. */
   walk: 4,
   /** Corners of its streets (NACTO's Urban Street Design Guide: 10 to 15 ft in cities). */
@@ -325,20 +333,21 @@ export const DOWNTOWN = {
   court: [25, 31],
   row: [19, 30],
   vary: 5,
-  /** Shops across a block's short sides, beside the drive: the narrowest and the widest, how deep; where none fits, this much stays free of cars. */
-  ends: { width: [9, 24], depth: [16, 22], open: 14 },
-  /** From the city's middle to downtown's edge, corner to corner. */
-  edge: 560,
+  /** Shops across a block's short sides, beside the drive: the narrowest and the widest, how deep; where none stands, this much stays free of cars; how many there are, by
+   *  the middle, at downtown's edge and in the loosest blocks round it; nothing opens in a row this near them; and on the grass of an open end a tree this far from the walls. */
+  ends: { width: [9, 24], depth: [16, 22], open: 14, share: [1, 0.45, 0.15], clear: 4, tree: 4.4 },
   /** Of 5 or 6 stories: how many of the buildings by the city's middle; none at the edge. */
   tall: { share: 0.16, width: [25, 34], least: 20, stories: [5, 6] },
   /** Offices: how many by the middle and at the edge; shares with 2 stories and with up to 3 there, the rest have 4. */
   low: { share: [0.45, 0.22], width: [14, 32], depth: [18, 30], stories: [[0.2, 0.6], [0.65, 0.93]] },
   /** Old brick shops: shares with one story and with up to two by the middle and at the edge, the rest have 3. */
   old: { width: [9, 18], depth: [18, 28], stories: [[0.2, 0.7], [0.65, 0.95]] },
-  /** Gaps between two buildings of a row, at most one a block. A small lot: how far from the city's middle at least, how many of the blocks out there have one, and the walk
-   *  on both sides of it. A green: how many of the other blocks have one, how wide it is, and its trees one behind the other so far apart. */
-  gap: { from: 200, share: 0.35, walk: 1.2 },
-  green: { share: 0.45, width: [12, 17], trees: 8.5 },
+  /** What opens in a row of buildings; shares by the middle, at downtown's edge and in the loosest blocks round it. A small lot: how far from the city's middle at
+   *  least, how many of the rows have one, the walk on both sides of it. A green: how many of the rows, how wide (at most: by how far out), its trees one behind the other so far apart. */
+  gap: { from: 120, share: [0, 0.4, 0.5], walk: 1.2 },
+  green: { share: [0.1, 0.65, 0.85], width: [12, [16, 26, 30]], trees: 8.5 },
+  /** A side yard between two buildings: how many of the walls that would touch, how wide (at most: by how far out); up to `paved` wide it is a way through to the lot. */
+  yard: { share: [0, 0.75, 0.95], width: [3, [5, 16, 20]], paved: 4.5 },
   /** Shares of stalls taken (Spec 23, as downtown in the mixed town). */
   taken: [0.6, 0.6],
 } as const;

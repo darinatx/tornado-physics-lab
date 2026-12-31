@@ -3,6 +3,7 @@ import { TILE, TOWN_LOTS as L, USE } from "../../config/towns";
 import type { Age, Use } from "../../config/towns";
 import { CityTown } from "./cityTown";
 import { countryPlaces } from "./country";
+import { downtownOf } from "./downtown";
 import { Farms } from "./farms";
 import { OpenLand } from "./fields";
 import { TileLand } from "./land";
@@ -32,6 +33,7 @@ export function townTiles(p: TownPlan): TilePlan {
   const main = (alongZ: boolean, i: number, j: number): boolean =>
     small && Array.from({ length: q }, (_, e) => (alongZ ? [[i * q - 1, j * q + e], [i * q, j * q + e]] : [[i * q + e, j * q - 1], [i * q + e, j * q]])).some((l) => l.some(([a, b]) => p.use[b! * n + a!] === USE.main));
   const land = new OpenLand(p);
+  const down = downtownOf(p);
   const tiles: TilePlan = {
     number: p.number,
     x0,
@@ -60,6 +62,8 @@ export function townTiles(p: TownPlan): TilePlan {
         const k = cellAt(x, z);
         // (Behind a small town's shops there are homes as in the blocks round them.)
         if (small && (p.use[k] === USE.main || (p.use[k] === USE.shops && !stores.has(k)))) return L.gap[0];
+        // (Nor are all of a medium city's old blocks shops.)
+        if (down && (p.use[k] === USE.main || p.use[k] === USE.downtown)) return down.at(x, z) ? null : L.gap[0];
         return p.use[k] === USE.homes ? L.gap[p.age[k]!]! : p.use[k] === USE.roomy ? (c < 300 ? L.gapRoomySmall : L.gapRoomy) : null;
       },
       clear: (x, z) => access.cleared.at(x, z),
@@ -69,11 +73,10 @@ export function townTiles(p: TownPlan): TilePlan {
     land,
     countryOf: (i, j, ground) => countryPlaces(land, tiles, i, j, ground),
   };
-  if (p.type === "medium") {
-    // Downtown's streets: those on its land, and those along its edge.
-    const old = new Set(p.cells.filter((k) => p.use[k] === USE.downtown));
-    const near = (x: number, z: number) => [-1, 1].some((a) => [-1, 1].some((b) => old.has(cellAt(x + a, z + b))));
-    tiles.downtown = { in: (i, j) => inside(i, j) && cells(i, j).some((k) => old.has(k)), at: (q) => near(q.x, q.z) };
+  if (down) {
+    // The streets between downtown's blocks and the old ones round it, and those along their edge.
+    const [I, J] = [Math.round((down.mid.x - x0) / TILE), Math.round((down.mid.z - z0) / TILE)];
+    tiles.downtown = { in: (i, j) => (i === I || i === I - 1) && (j === J || j === J - 1), at: (q) => [-1, 1].some((a) => [-1, 1].some((b) => down.at(q.x + a, q.z + b))) };
     const city = new CityTown(p, tiles);
     tiles.sitesOf = (i, j) => city.of(i, j);
   }

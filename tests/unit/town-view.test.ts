@@ -4,6 +4,7 @@ import { TOWN_VIEW } from "../../src/config/render";
 import { TILE } from "../../src/config/towns";
 import { createBlocks } from "../../src/core/blocks/damage";
 import { isRound } from "../../src/core/blocks/round";
+import type { BlockSpec } from "../../src/core/blocks/types";
 import { createHouse } from "../../src/core/damage/building";
 import type { HouseSpec } from "../../src/core/damage/types";
 import { crownBase, crownLength } from "../../src/core/trees/tree";
@@ -11,7 +12,7 @@ import { wholeTown } from "../../src/sim/towns/whole";
 import { simpleFrom } from "../../src/render/farShapes";
 import { createHouseLayer } from "../../src/render/houses";
 import { roundTriangles } from "../../src/render/roundBlocks";
-import { TilePacker } from "../../src/render/tilePack";
+import { packTyped, TilePacker } from "../../src/render/tilePack";
 import { directSource } from "../../src/render/tileSource";
 import { FULL, NEAR, TileField } from "../../src/render/tileField";
 import type { TileEye } from "../../src/render/tileField";
@@ -34,15 +35,17 @@ describe("Spec 24 — a generated town as it is drawn", () => {
   let view: TownView;
   /** Every home of the town, laid out as the sim lays it out. */
   const homes: HouseSpec[] = [];
+  const typed: BlockSpec[] = [];
   const trees: { x: number; z: number }[] = [];
   beforeAll(() => {
     const source = directSource("medium:1");
     view = createTownView(source, source.head!, () => {});
     for (let j = 0; j < town.n; j++)
       for (let i = 0; i < town.n; i++) {
-        if (!town.built(i, j)) continue;
+        if (!town.built(i, j) && !town.tiles.sitesOf!(i, j).length) continue;
         const t = town.tile(i, j);
         homes.push(...t.homes);
+        typed.push(...t.blocks);
         trees.push(...t.trees);
       }
     expect(homes.length).toBeGreaterThan(8000);
@@ -137,7 +140,8 @@ describe("Spec 24 — a generated town as it is drawn", () => {
       n++;
       if (!simple(b.x, b.z) && !full(b)) missing++;
     }
-    expect(new Set(now.simple.map((o) => key(o.x, o.z))).size, "each once").toBe(now.simple.length);
+    // (A taller building's penthouse has its middle right over the building's: another height.)
+    expect(new Set(now.simple.map((o) => `${key(o.x, o.z)} ${o.top}`)).size, "each once").toBe(now.simple.length);
     return { n, missing, now };
   };
 
@@ -167,7 +171,7 @@ describe("Spec 24 — a generated town as it is drawn", () => {
     expect(seen).toBeGreaterThan(5000);
   });
 
-  test("TOWN-26: what is drawn is what the sim builds: place, size, angle, height and color of every home, and the trees", () => {
+  test("TOWN-26: what is drawn is what the sim builds: place, size, angle, height and color of every home and every other building, and the trees", () => {
     const c = camera([0, 6000, 200], [0, 0, 0]);
     load(c);
     view.update(c, { ...eyeOf(c), far: 0 }, 1080);
@@ -184,8 +188,20 @@ describe("Spec 24 — a generated town as it is drawn", () => {
       expect(Math.abs(o.top - 0.22 - b.wallHeight)).toBeLessThan(0.011);
       expect(Math.abs(Math.sin(o.yaw - b.yaw)) + 1 - Math.cos(o.yaw - b.yaw)).toBeLessThan(2e-4);
     }
-    expect(n).toBe(now.simple.length);
+    // (By height too: a penthouse stands over its building's middle.)
+    const others = new Map(now.simple.map((o) => [`${Math.round(o.x)} ${Math.round(o.z)} ${o.top}`, o]));
+    let shops = 0;
+    for (const b of typed) {
+      const pack = packTyped(b, 0, 0);
+      const top = (pack[3]! & 0xffff) / 100;
+      const o = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => others.get(`${Math.round(b.x) + i} ${Math.round(b.z) + j} ${top}`) ?? [])).find((q) => Math.hypot(q.x - b.x, q.z - b.z) < 0.03);
+      if (!o) continue;
+      shops++;
+      expect([o.w, o.d, o.wall, o.roof]).toEqual([(pack[2]! & 0xffff) / 100, (pack[2]! >>> 16) / 100, pack[4], pack[5]! & 0xffffff]);
+    }
+    expect(n + shops).toBe(now.simple.length);
     expect(n).toBeGreaterThan(3000);
+    expect(shops).toBeGreaterThan(300);
     let t = 0;
     for (const spec of town.tile(town.at(-10, -10).i, town.at(-10, -10).j).trees) {
       const o = crown(spec.x, spec.z)!;

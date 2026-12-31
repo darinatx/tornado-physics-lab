@@ -4,6 +4,8 @@
  */
 import { ROAD_CLASSES } from "../../config/roads";
 import { CITY_SHOPS as C, DOWNTOWN as D, SMALL_TOWN as S, TILE, TOWN_STREETS as T, USE } from "../../config/towns";
+import { downtownOf } from "./downtown";
+import type { OldBlock } from "./downtown";
 import { draws, FOR, mix } from "./draws";
 import type { Draws } from "./draws";
 import type { TownPlan } from "./plan";
@@ -19,12 +21,23 @@ export class CityTown extends Siting {
   private readonly made = new Map<number, Site[]>();
   /** Tiles that have any. */
   private readonly has = new Set<number>();
+  /** The blocks of downtown and round it, by tile, numbered from its first corner. */
+  private readonly old = new Map<number, OldBlock[]>();
   private readonly N: number;
 
   constructor(p: TownPlan, t: TilePlan) {
     super(p, t);
     this.N = p.n / p.q;
-    for (const k of p.cells) if (p.use[k] === USE.downtown || p.use[k] === USE.shops) this.has.add(this.tileOf(k));
+    for (const k of p.cells) if (p.use[k] === USE.shops) this.has.add(this.tileOf(k));
+    const down = downtownOf(p)!;
+    const [nu, nv] = [Math.round(TILE / down.bw), Math.round(TILE / down.bd)];
+    const [I, J] = [Math.round((down.mid.x - p.x0) / TILE), Math.round((down.mid.z - p.z0) / TILE)];
+    for (const b of down.blocks) {
+      const [i, j] = [I + Math.floor(b.u / nu), J + Math.floor(b.v / nv)];
+      const key = j * this.N + i;
+      this.has.add(key);
+      this.old.set(key, [...(this.old.get(key) ?? []), { ...b, u: b.u - (i - I) * nu, v: b.v - (j - J) * nv }]);
+    }
   }
   private tileOf(k: number): number {
     const { p, N } = this;
@@ -43,21 +56,21 @@ export class CityTown extends Siting {
   private lay(i: number, j: number): Site[] {
     const { p } = this;
     const room = this.bare(i, j);
+    this.blocks(room, this.old.get(j * this.N + i) ?? []);
     for (let k = 0; k < p.q * p.q; k++) {
       const cell = (j * p.q + Math.floor(k / p.q)) * p.n + i * p.q + (k % p.q);
-      if (p.use[cell] === USE.downtown) this.blocks(room, cell);
-      else if (p.use[cell] === USE.shops) this.shops(room, cell);
+      if (p.use[cell] === USE.shops) this.shops(room, cell);
     }
     return room.sites;
   }
 
-  /** Downtown's blocks on a piece of land: every one of the old grid's. */
-  private blocks(room: TileRoom, cell: number): void {
+  /** Downtown's blocks on a tile, and the old ones round it. */
+  private blocks(room: TileRoom, list: readonly OldBlock[]): void {
+    if (!list.length) return;
     const { p } = this;
-    const mid = p.centers.find((o) => o.main)!;
-    const [bw, bd] = p.number % 2 === 1 ? [T.blockLong, T.blockShort] : [T.blockShort, T.blockLong];
-    const [cx, cz] = [p.x0 + (cell % p.n) * p.c, p.z0 + Math.floor(cell / p.n) * p.c];
-    const towers = skylineOf(p).filter((h) => h.cell === cell);
+    const { bw, bd, mid } = downtownOf(p)!;
+    const key = room.j * this.N + room.i;
+    const towers = skylineOf(p).filter((h) => this.tileOf(h.cell) === key);
     /** Half the width of the street or road on the line `n` blocks from the tile's first corner, and whether it is a main road. */
     const line = (alongZ: boolean, n: number, step: number): { half: number; main: boolean } => {
       const last = Math.round(TILE / step);
@@ -65,31 +78,26 @@ export class CityTown extends Siting {
       const cls = alongZ ? this.t.roadAt(true, room.i + (n ? 1 : 0), room.j) : this.t.roadAt(false, room.i, room.j + (n ? 1 : 0));
       return { half: cls ? ROAD_CLASSES[cls].half : 0, main: true };
     };
-    for (let b = 0; b < Math.round(p.c / bd); b++)
-      for (let a = 0; a < Math.round(p.c / bw); a++) {
-        const [u, v] = [Math.round((cx - room.x) / bw) + a, Math.round((cz - room.z) / bd) + b];
-        const [west, east, north, south] = [line(true, u, bw), line(true, u + 1, bw), line(false, v, bd), line(false, v + 1, bd)];
-        // (From curb to curb.)
-        const [x0, x1, z0, z1] = [room.x + u * bw + west.half, room.x + (u + 1) * bw - east.half, room.z + v * bd + north.half, room.z + (v + 1) * bd - south.half];
-        const tower = towers.find((h) => h.block[0] === u && h.block[1] === v);
-        const far = Math.hypot((x0 + x1) / 2 - mid.x, (z0 + z1) / 2 - mid.z);
-        const turned = z1 - z0 > x1 - x0;
-        const seed = mix(p.number, FOR.sites, 20, cell, a, b);
-        const r = draws(seed, 1);
-        const plan = {
-          w: turned ? z1 - z0 : x1 - x0,
-          d: turned ? x1 - x0 : z1 - z0,
-          out: Math.min(1, far / D.edge),
-          gap: far > D.gap.from && r.is(D.gap.share) ? ("lot" as const) : r.is(D.green.share) ? ("green" as const) : null,
-          // (Its front is the north side, or turned the west side: the sides from there on, clockwise as its X runs.)
-          curbs: (turned ? [west, north, east, south] : [north, east, south, west]).map((q) => !q.main) as [boolean, boolean, boolean, boolean],
-          tower: tower && (turned
-            ? { x0: (z0 + z1) / 2 - tower.z - tower.d / 2, x1: (z0 + z1) / 2 - tower.z + tower.d / 2, z0: tower.x - tower.w / 2 - x0, z1: tower.x + tower.w / 2 - x0, stories: tower.stories }
-            : { x0: tower.x - tower.w / 2 - (x0 + x1) / 2, x1: tower.x + tower.w / 2 - (x0 + x1) / 2, z0: tower.z - tower.d / 2 - z0, z1: tower.z + tower.d / 2 - z0, stories: tower.stories }),
-        };
-        const make: Maker = (q, o) => downtownBlock(q, o, plan);
-        room.sites.push(this.numbered(room, seed, make, turned ? { x: x0, z: (z0 + z1) / 2, yaw: Math.PI / 2 } : { x: (x0 + x1) / 2, z: z0, yaw: 0 }));
-      }
+    for (const { u, v, out } of list) {
+      const [west, east, north, south] = [line(true, u, bw), line(true, u + 1, bw), line(false, v, bd), line(false, v + 1, bd)];
+      // (From curb to curb.)
+      const [x0, x1, z0, z1] = [room.x + u * bw + west.half, room.x + (u + 1) * bw - east.half, room.z + v * bd + north.half, room.z + (v + 1) * bd - south.half];
+      const tower = towers.find((h) => h.block[0] === u && h.block[1] === v);
+      const turned = z1 - z0 > x1 - x0;
+      const plan = {
+        w: turned ? z1 - z0 : x1 - x0,
+        d: turned ? x1 - x0 : z1 - z0,
+        out,
+        lots: Math.hypot((x0 + x1) / 2 - mid.x, (z0 + z1) / 2 - mid.z) > D.gap.from,
+        // (Its front is the north side, or turned the west side: the sides from there on, clockwise as its X runs.)
+        curbs: (turned ? [west, north, east, south] : [north, east, south, west]).map((q) => !q.main) as [boolean, boolean, boolean, boolean],
+        tower: tower && (turned
+          ? { x0: (z0 + z1) / 2 - tower.z - tower.d / 2, x1: (z0 + z1) / 2 - tower.z + tower.d / 2, z0: tower.x - tower.w / 2 - x0, z1: tower.x + tower.w / 2 - x0, stories: tower.stories }
+          : { x0: tower.x - tower.w / 2 - (x0 + x1) / 2, x1: tower.x + tower.w / 2 - (x0 + x1) / 2, z0: tower.z - tower.d / 2 - z0, z1: tower.z + tower.d / 2 - z0, stories: tower.stories }),
+      };
+      const make: Maker = (q, o) => downtownBlock(q, o, plan);
+      room.sites.push(this.numbered(room, mix(p.number, FOR.sites, 20, key, u, v), make, turned ? { x: x0, z: (z0 + z1) / 2, yaw: Math.PI / 2 } : { x: (x0 + x1) / 2, z: z0, yaw: 0 }));
+    }
   }
   /** A site right here, its buildings numbered. */
   private numbered(room: TileRoom, seed: number, make: Maker, at: { x: number; z: number; yaw: number }): Site {
